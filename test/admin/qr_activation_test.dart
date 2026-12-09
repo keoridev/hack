@@ -1,3 +1,4 @@
+import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/pages/access_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   autoIssueTest();
+  fillMissingTest();
   test('One-time QR activation code works end-to-end and cannot be reused', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
@@ -135,5 +137,39 @@ void autoIssueTest() {
       expect(waiting.contains(n.person.id), isFalse);
     }
     expect(admin.log.last.text, contains('Коды доступа подготовлены автоматически'));
+  });
+}
+
+void fillMissingTest() {
+  test('Empty sex/shift/camp of an unknown arrival can be filled in the app, then no issue is left', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final admin = AdminStore(await SharedPreferences.getInstance());
+    await admin.load();
+    const row = RotationRow(
+      line: 5, tab: '9001', name: 'Тестов Тест', sex: '', dept: 'Рудник', position: '', shift: '', camp: '',
+      from: null, to: null, note: 'новый',
+    );
+    admin.imported = RotationList(
+      fileName: 'x.xlsx',
+      date: DateTime(2027, 1, 19),
+      arrivals: [row],
+      departures: [],
+      columns: {},
+      issues: [
+        const ImportIssue(IssueLevel.warn, 'Заезд', 5, '9001 Тестов Тест: «Пол» — пусто. Человек попадёт в «Без места» до уточнения', code: IssueCode.fields),
+      ],
+    );
+    expect(admin.incompleteRows.single.tab, '9001');
+    expect(admin.missingFields(row), ['sex', 'shift', 'camp']);
+
+    admin.fillRow('9001', sex: 'М');
+    admin.fillRow('9001', shift: 'Дневная');
+    expect(admin.incompleteRows, hasLength(1), reason: 'camp is still missing');
+    expect(admin.imported!.issues, hasLength(1));
+    admin.fillRow('9001', camp: kPioneer);
+    expect(admin.incompleteRows, isEmpty);
+    expect(admin.imported!.issues, isEmpty);
+    expect(admin.log.last.text, contains('Тестов Тест'));
   });
 }

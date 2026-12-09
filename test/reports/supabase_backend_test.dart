@@ -142,6 +142,6 @@ void main() {
       null,
       SupabaseBackend(url: 'http://127.0.0.1:1', key: 'k'),
     ).send(id: newReportId(), tab: '1', name: 'n', place: 'p', category: ReportCategory.other, text: '');
-    expect(err, contains('нет интернета'));
+    expect(err, contains('Не удалось отправить'));
   });
 }

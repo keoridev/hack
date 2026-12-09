@@ -52,6 +52,27 @@ class ReportsStore extends ChangeNotifier {
   late String relay;
   List<Report> reports = [];
   bool online = false;
+
+  /// Why the last request failed, in words for the commandant.
+  String? lastError;
+
+  static String explain(Object e) {
+    final t = e.toString();
+    if (e is TimeoutException) return 'нет ответа за несколько секунд: слабый интернет';
+    if (t.contains('PGRST205') || t.contains('42P01') || (t.contains('HTTP 404') && t.contains('reports'))) {
+      return 'в Supabase нет таблицы reports: выполните tool/supabase_setup.sql в SQL Editor';
+    }
+    if (t.contains('42703') || t.contains('"media"') || t.contains('media column')) {
+      return 'в таблице нет колонки media: выполните tool/supabase_setup.sql в SQL Editor ещё раз';
+    }
+    if (t.contains('HTTP 401') || t.contains('HTTP 403') || t.contains('42501')) {
+      return 'Supabase не пускает: проверьте ключ и политики из tool/supabase_setup.sql';
+    }
+    if (t.contains('Failed host lookup') || t.contains('SocketException') || t.contains('ClientException') || t.contains('XMLHttpRequest')) {
+      return 'нет соединения с Supabase: проверьте интернет и что сеть не блокирует supabase.co';
+    }
+    return t.length > 200 ? t.substring(0, 200) : t;
+  }
   bool _polled = false;
   final _seen = <String>{};
   final _incoming = StreamController<Report>.broadcast();
@@ -134,8 +155,10 @@ class ReportsStore extends ChangeNotifier {
       _polled = true;
       reports = list;
       online = true;
-    } catch (_) {
+      lastError = null;
+    } catch (e) {
       online = false;
+      lastError = explain(e);
     }
     notifyListeners();
   }
@@ -177,8 +200,9 @@ class ReportsStore extends ChangeNotifier {
       return null;
     } catch (e) {
       online = false;
+      lastError = explain(e);
       notifyListeners();
-      return cloud ? 'Не удалось отправить: нет интернета или облако недоступно' : 'Нет связи с комендантом ($relay)';
+      return cloud ? 'Не удалось отправить: ${explain(e)}' : 'Нет связи с комендантом ($relay)';
     }
   }
 

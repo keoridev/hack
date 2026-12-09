@@ -744,6 +744,7 @@ class _Quality extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 20),
+      _Incomplete(list: list),
       _Checks(list: list, found: found, need: need, okRows: okRows, totalRows: totalRows),
       if (draft == null && shortage.isNotEmpty) ...[
         const SizedBox(height: 20),
@@ -783,6 +784,100 @@ class _Quality extends StatelessWidget {
           Text('и ещё ${list.issues.length - 8} во вкладке «Замечания»', style: const TextStyle(fontSize: 14, color: AA.gray)),
       ],
     ]);
+  }
+}
+
+/// Empty cells in the file: say what will happen and let the commandant fill them
+/// in right here, before the allocation runs.
+class _Incomplete extends StatelessWidget {
+  const _Incomplete({required this.list});
+
+  final RotationList list;
+
+  static const _titles = {'sex': 'Пол', 'shift': 'Смена', 'camp': 'Лагерь'};
+  static const _options = {
+    'sex': ['М', 'Ж'],
+    'shift': ['Дневная', 'Ночная'],
+    'camp': [kPioneer, kCamp2700],
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.admin;
+    final rows = s.incompleteRows;
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Panel(
+        color: Colors.white,
+        border: AA.orange,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.edit_note, size: 30, color: AA.orange),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('В файле не хватает данных: ${rows.length} чел.',
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          const Text(
+            'Пол, смена и лагерь нужны, чтобы понять, куда селить. Этих людей нет в справочнике, поэтому без данных они '
+            'попадут в «Без места». Выберите значения ниже (файл Excel не меняется) или исправьте его и загрузите заново.',
+            style: TextStyle(fontSize: 15, height: 1.45, color: AA.darkGray),
+          ),
+          const SizedBox(height: 14),
+          for (final r in rows.take(12)) _FillRow(row: r, titles: _titles, options: _options),
+          if (rows.length > 12)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('и ещё ${rows.length - 12}: заполните эти, затем появятся следующие',
+                  style: const TextStyle(fontSize: 14, color: AA.gray)),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _FillRow extends StatelessWidget {
+  const _FillRow({required this.row, required this.titles, required this.options});
+
+  final RotationRow row;
+  final Map<String, String> titles;
+  final Map<String, List<String>> options;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.admin;
+    final missing = s.missingFields(row);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(spacing: 18, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        SizedBox(
+          width: 250,
+          child: Text('${row.name.isEmpty ? 'Без ФИО' : row.name} · ${row.tab}',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+        ),
+        for (final f in missing)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Text('${titles[f]}: ', style: const TextStyle(fontSize: 15, color: AA.gray)),
+            for (final o in options[f]!)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Btn(
+                  f == 'camp' ? campShort(o) : o,
+                  kind: BtnKind.ghost,
+                  onPressed: () => switch (f) {
+                    'sex' => s.fillRow(row.tab, sex: o),
+                    'shift' => s.fillRow(row.tab, shift: o),
+                    _ => s.fillRow(row.tab, camp: o),
+                  },
+                ),
+              ),
+          ]),
+      ]),
+    );
   }
 }
 

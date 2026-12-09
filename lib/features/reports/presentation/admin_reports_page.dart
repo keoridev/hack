@@ -53,7 +53,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
       title: 'Заявки из комнат',
       subtitle: 'Вахтовик нажимает «Сообщить о проблеме» в приложении, заявка появляется здесь за 1–2 секунды.',
       children: [
-        _Connection(online: r.online, ips: ips, cloud: r.cloud),
+        _Connection(online: r.online, ips: ips, cloud: r.cloud, error: r.lastError),
         const SizedBox(height: 24),
         KpiRow(
           children: [
@@ -97,11 +97,12 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
 }
 
 class _Connection extends StatelessWidget {
-  const _Connection({required this.online, required this.ips, required this.cloud});
+  const _Connection({required this.online, required this.ips, required this.cloud, this.error});
 
   final bool online;
   final List<String> ips;
   final bool cloud;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +114,7 @@ class _Connection extends StatelessWidget {
         title: online ? 'Приём заявок включён · облако' : 'Облако не отвечает',
         text: online
             ? 'Заявки приходят через интернет: телефон может быть в любой сети, один адрес приложения для всех.'
-            : 'Проверьте интернет и ключи Supabase, с которыми собрано приложение.',
+            : (error == null ? 'Проверьте интернет и ключи Supabase.' : 'Причина: $error'),
       );
     }
     return Callout(

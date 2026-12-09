@@ -138,6 +138,20 @@ class RotationRow {
   final String note;
 
   bool get isNew => note.toLowerCase().contains('нов');
+
+  RotationRow copyWith({String? sex, String? shift, String? camp}) => RotationRow(
+        line: line,
+        tab: tab,
+        name: name,
+        sex: sex ?? this.sex,
+        dept: dept,
+        position: position,
+        shift: shift ?? this.shift,
+        camp: camp ?? this.camp,
+        from: from,
+        to: to,
+        note: note,
+      );
 }
 
 enum IssueLevel { block, warn }

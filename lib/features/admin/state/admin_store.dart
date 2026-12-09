@@ -241,6 +241,45 @@ class AdminStore extends ChangeNotifier {
     _changed();
   }
 
+  /// Which of sex / shift / camp are still unknown for this arrival: not valid in the
+  /// file and not known from the directory either. Such a person would land in «Без места».
+  List<String> missingFields(RotationRow r) {
+    final known = people[r.tab];
+    return [
+      if (!(r.sex == 'М' || r.sex == 'Ж') && (known?.sex.isEmpty ?? true)) 'sex',
+      if (!(r.shift == 'Дневная' || r.shift == 'Ночная') && (known?.shift.isEmpty ?? true)) 'shift',
+      if (!(r.camp == kPioneer || r.camp == kCamp2700) && (known?.camp.isEmpty ?? true)) 'camp',
+    ];
+  }
+
+  /// Arrivals the commandant can complete right here instead of fixing the Excel.
+  List<RotationRow> get incompleteRows => [
+        for (final r in imported?.arrivals ?? const <RotationRow>[])
+          if (missingFields(r).isNotEmpty) r,
+      ];
+
+  /// Fills a missing cell of one arrival. The Excel file itself is not changed;
+  /// the draft is dropped, so the allocation is run again on the completed data.
+  void fillRow(String tab, {String? sex, String? shift, String? camp}) {
+    final list = imported;
+    if (list == null) return;
+    final i = list.arrivals.indexWhere((r) => r.tab == tab);
+    if (i < 0) return;
+    final row = list.arrivals[i].copyWith(sex: sex, shift: shift, camp: camp);
+    list.arrivals[i] = row;
+    if (missingFields(row).isEmpty) {
+      list.issues = [
+        for (final x in list.issues)
+          if (!(x.code == IssueCode.fields && x.text.startsWith('$tab '))) x,
+      ];
+    }
+    draft = null;
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        'Дозаполнено в файле ${list.fileName}: ${row.name} ($tab) — '
+        '${[if (sex != null) 'пол $sex', if (shift != null) 'смена ${shift.toLowerCase()}', if (camp != null) campShort(camp)].join(', ')}'));
+    _changed();
+  }
+
   void importDemo(String name) => importBytes(_demoFiles[name]!, name);
 
   void clearImport() {
