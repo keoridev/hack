@@ -63,8 +63,42 @@ class ReportsStore extends ChangeNotifier {
 
   int get newCount => reports.where((r) => r.status == ReportStatus.sent).length;
 
-  String photoUrl(String id) => backend.photoUrl(id);
-  String audioUrl(String id) => backend.audioUrl(id);
+  String mediaUrl(String id, String file) => backend.mediaUrl(id, file);
+
+  /// Uploads still running (photo, video, voice are sent while the worker types).
+  int pendingUploads = 0;
+  final _uploads = <Future<bool>>{};
+
+  /// Starts uploading at once and returns whether it worked (3 tries). The upload
+  /// belongs to the store, so it goes on if the worker leaves the screen.
+  Future<bool> upload(String id, String file, Uint8List bytes) {
+    late Future<bool> f;
+    f = () async {
+      pendingUploads++;
+      notifyListeners();
+      var ok = false;
+      for (var i = 0; i < 3 && !ok; i++) {
+        try {
+          await backend.upload(id, file, bytes);
+          ok = true;
+        } catch (_) {
+          await Future<void>.delayed(Duration(milliseconds: 400 * (i + 1)));
+        }
+      }
+      pendingUploads--;
+      _uploads.remove(f);
+      notifyListeners();
+      return ok;
+    }();
+    _uploads.add(f);
+    return f;
+  }
+
+  /// Waits for the uploads that are still running, at most [max].
+  Future<void> flushUploads({Duration max = const Duration(seconds: 12)}) async {
+    if (_uploads.isEmpty) return;
+    await Future.wait(_uploads.toList()).timeout(max, onTimeout: () => const []);
+  }
 
   Future<void> setRelay(String value) async {
     relay = value.trim().replaceAll(' ', '');
@@ -83,7 +117,7 @@ class ReportsStore extends ChangeNotifier {
     _timer?.cancel();
     _polled = false;
     unawaited(refresh());
-    _timer = Timer.periodic(Duration(seconds: cloud ? 3 : 2), (_) => refresh());
+    _timer = Timer.periodic(Duration(milliseconds: cloud ? 1500 : 1000), (_) => refresh());
   }
 
   void stopPolling() {
@@ -114,24 +148,26 @@ class ReportsStore extends ChangeNotifier {
 
   /// Returns null on success, otherwise a message for the worker.
   Future<String?> send({
+    required String id,
     required String tab,
     required String name,
     required String place,
     required ReportCategory category,
     required String text,
-    Uint8List? photo,
-    Uint8List? audio,
+    List<String> media = const [],
+    bool hasAudio = false,
     int audioSeconds = 0,
   }) async {
     try {
       final r = await backend.create(
+        id: id,
         tab: tab,
         name: name,
         place: place,
         category: category,
         text: text,
-        photo: photo,
-        audio: audio,
+        media: media,
+        hasAudio: hasAudio,
         audioSeconds: audioSeconds,
       );
       _seen.add(r.id);
@@ -164,11 +200,9 @@ class ReportsStore extends ChangeNotifier {
 class ReportsScope extends InheritedNotifier<ReportsStore> {
   const ReportsScope({required ReportsStore store, required super.child, super.key}) : super(notifier: store);
 
-  static ReportsStore of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ReportsScope>()!.notifier!;
+  static ReportsStore of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ReportsScope>()!.notifier!;
 
-  static ReportsStore read(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<ReportsScope>()!.notifier!;
+  static ReportsStore read(BuildContext context) => context.getInheritedWidgetOfExactType<ReportsScope>()!.notifier!;
 }
 
 extension ReportsContext on BuildContext {

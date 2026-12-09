@@ -130,7 +130,8 @@ assets/  fonts (Onest), logo, data (CSV кейса), excel (16 списков О
 Нужно, чтобы телефон работал из любой сети, а микрофон и камера работали в браузере (им нужен https).
 
 1. Supabase → New project (бесплатный план). В SQL Editor вставьте `tool/supabase_setup.sql` и нажмите Run.
-   Он создаёт таблицу `reports` и публичную папку `report-media` для фото и голоса.
+   Он создаёт таблицу `reports` и публичную папку `report-media` для фото, видео и голоса.
+   Скрипт можно запускать повторно: после обновления приложения запустите его ещё раз, он добавит колонку `media`.
 2. В Project Settings → API скопируйте `Project URL` и ключ `anon public`.
 3. Соберите веб-версию с ключами:
    `flutter build web --dart-define=SUPABASE_URL=https://xxxx.supabase.co --dart-define=SUPABASE_KEY=eyJ...`

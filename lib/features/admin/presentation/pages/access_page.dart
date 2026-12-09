@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
+import 'package:app_base/features/admin/presentation/widgets/access_cards_dialog.dart';
+import 'package:app_base/features/admin/presentation/widgets/qr_access_dialog.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:flutter/material.dart';
 
-enum _Filter { all, none, active, blocked, onSite }
+enum _Filter { all, none, pending, active, blocked, onSite }
 
 class AccessPage extends StatefulWidget {
   const AccessPage({super.key});
@@ -45,6 +47,7 @@ class _AccessPageState extends State<AccessPage> {
             switch (filter) {
               _Filter.all => true,
               _Filter.none => s.pinStatus(p.id) == PinStatus.none,
+              _Filter.pending => s.activeCodeFor(p.id) != null && s.pinStatus(p.id) == PinStatus.none,
               _Filter.active => s.pinStatus(p.id) == PinStatus.active,
               _Filter.blocked => s.pinStatus(p.id) == PinStatus.blocked,
               _Filter.onSite =>
@@ -70,7 +73,7 @@ class _AccessPageState extends State<AccessPage> {
     setState(() => q = '');
   }
 
-  Future<void> _issue(AdminStore s, Person p) async {
+  Future<void> _issueQrAccess(AdminStore s, Person p) async {
     final had = s.pinStatus(p.id) != PinStatus.none;
     if (had) {
       final ok = await showDialog<bool>(
@@ -81,13 +84,14 @@ class _AccessPageState extends State<AccessPage> {
             borderRadius: BorderRadius.circular(AA.rCard),
           ),
           title: Text(
-            'Сбросить ПИН: ${p.name}?',
+            'Выдать новый QR-доступ: ${p.name}?',
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w400),
           ),
           content: const SizedBox(
             width: 440,
             child: Text(
-              'Старый ПИН перестанет работать сразу. Новый нужно будет передать сотруднику лично.',
+              'Подойдёт, если сотрудник потерял телефон или забыл ПИН. '
+              'Новый одноразовый код действует 24 часа, после активации старый ПИН будет заменён.',
               style: TextStyle(
                 fontSize: 16,
                 height: 1.45,
@@ -103,7 +107,7 @@ class _AccessPageState extends State<AccessPage> {
               onPressed: () => Navigator.pop(ctx, false),
             ),
             Btn(
-              'Сбросить и выдать новый',
+              'Выдать новый QR',
               kind: BtnKind.dark,
               onPressed: () => Navigator.pop(ctx, true),
             ),
@@ -112,72 +116,11 @@ class _AccessPageState extends State<AccessPage> {
       );
       if (ok != true) return;
     }
-    final pin = s.issuePin(p.id);
+    final code = s.issueActivationCode(p.id);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AA.rCard),
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(32, 32, 32, 8),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('ПИН ДЛЯ ВХОДА', style: AA.label()),
-              const SizedBox(height: 12),
-              Text(
-                '${p.name} · таб. № ${p.id}',
-                style: const TextStyle(fontSize: 18),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                decoration: BoxDecoration(
-                  color: AA.black,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  pin.split('').join('  '),
-                  style: AA.number(64, color: Colors.white),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Передайте сотруднику лично или распечатайте листок заселения. '
-                'После закрытия окна ПИН больше не показывается и не пишется в журнал.',
-                style: TextStyle(
-                  fontSize: 15,
-                  height: 1.45,
-                  color: AA.darkGray,
-                ),
-              ),
-              if (!_demoTabs.contains(p.id)) ...[
-                const SizedBox(height: 10),
-                const Text(
-                  'В демо-приложении войти можно только шестью демо-пользователями.',
-                  style: TextStyle(fontSize: 13, color: AA.gray),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(32, 8, 32, 28),
-        actions: [
-          Btn(
-            'Готово, ПИН передан',
-            kind: BtnKind.dark,
-            onPressed: () => Navigator.pop(ctx),
-          ),
-        ],
-      ),
+      builder: (_) => QrAccessDialog(store: s, person: p, code: code),
     );
   }
 
@@ -187,24 +130,33 @@ class _AccessPageState extends State<AccessPage> {
     _filter(s);
     final all = s.people.values.where((p) => !p.isGuest).length;
     final active = s.pins.values.where((r) => !r.blocked).length;
+    final pendingQr = s.activationCodes.values
+        .where((c) => c.isValidAt(DateTime.now()))
+        .length;
     final blocked = s.pins.values.where((r) => r.blocked).length;
     return AdminListPage(
-      title: 'Доступ и ПИН-коды',
+      title: 'Доступ и QR-активация',
       subtitle:
-          'Вход в приложение вахтовика: табельный номер + ПИН. Выдаёт и сбрасывает только комендант.',
+          'Коды готовятся сами при подтверждении расселения. Вручную выдают только тем, кто потерял телефон. Сотрудник сам придумывает свой ПИН.',
       header: [
         KpiRow(
           children: [
             Kpi(
-              label: 'ПИН выдан',
+              label: 'Доступ активен',
               value: '$active',
               color: AA.norma,
-              note: 'могут войти в приложение',
+              note: 'ПИН задан сотрудником',
             ),
             Kpi(
-              label: 'Без ПИН',
-              value: '${all - active - blocked}',
-              note: 'ещё не получили доступ',
+              label: 'Ждут активации QR',
+              value: '$pendingQr',
+              color: pendingQr > 0 ? AA.orange : null,
+              note: 'код действует 24 часа',
+            ),
+            Kpi(
+              label: 'Без доступа',
+              value: '${(all - active - blocked).clamp(0, all)}',
+              note: 'ещё не получали QR',
             ),
             Kpi(
               label: 'Блок',
@@ -216,8 +168,8 @@ class _AccessPageState extends State<AccessPage> {
         ),
         const SizedBox(height: 16),
         const Text(
-          'ПИН из 4 цифр, без простых вроде 1111 и 1234, показывается один раз. '
-          'Пока ПИН не выдан, демо-пользователи входят с 1111.',
+          'ПИН никто не диктует и не передаёт: комендант показывает QR или короткий код на 24 ч., '
+          'вахтовик сканирует его, проверяет свою фамилию и сам задаёт 4 цифры.',
           style: TextStyle(fontSize: 15, color: AA.gray),
         ),
         const SizedBox(height: 24),
@@ -255,12 +207,20 @@ class _AccessPageState extends State<AccessPage> {
               label: (v) => switch (v) {
                 _Filter.all => 'Все',
                 _Filter.none => 'Без ПИН',
+                _Filter.pending => 'Ждут QR · $pendingQr',
                 _Filter.active => 'Выдан',
                 _Filter.blocked => 'Заблокирован',
                 _Filter.onSite => 'На объекте без ПИН',
               },
               onChanged: (v) => setState(() => filter = v),
             ),
+            if (pendingQr > 0)
+              Btn(
+                'Карточки доступа · $pendingQr',
+                icon: Icons.qr_code_2,
+                kind: BtnKind.dark,
+                onPressed: () => unawaited(showDialog<void>(context: context, builder: (_) => AccessCardsDialog(store: s))),
+              ),
           ],
         ),
         const SizedBox(height: 20),
@@ -281,6 +241,7 @@ class _AccessPageState extends State<AccessPage> {
           final p = _rows[i];
           final st = s.pinStatus(p.id);
           final rec = s.pins[p.id];
+          final pendingCode = s.activeCodeFor(p.id);
           return [
             Cell(p.id, number: true),
             Cell(
@@ -294,16 +255,22 @@ class _AccessPageState extends State<AccessPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: switch (st) {
-                PinStatus.none => const Tag('Нет ПИН'),
+                PinStatus.none => pendingCode != null
+                    ? Tag('QR · ${pendingCode.code}', color: AA.orange)
+                    : const Tag('Нет доступа'),
                 PinStatus.active => const Tag('Активен', color: AA.norma),
                 PinStatus.blocked =>
                   const Tag('Заблокирован', color: AA.avariya, filled: true),
               },
             ),
             Cell(
-              rec == null ? '—' : '${dm(rec.issued)} ${hm(rec.issued)}',
+              rec != null
+                  ? '${dm(rec.issued)} ${hm(rec.issued)}'
+                  : pendingCode != null
+                      ? 'QR до ${hm(pendingCode.expiresAt)}'
+                      : '—',
               number: true,
-              color: rec == null ? AA.lightGray : AA.black,
+              color: rec == null && pendingCode == null ? AA.lightGray : AA.black,
             ),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -311,11 +278,11 @@ class _AccessPageState extends State<AccessPage> {
               child: Row(
                 children: [
                   Btn(
-                    st == PinStatus.none ? 'Выдать ПИН' : 'Сбросить ПИН',
+                    st == PinStatus.none ? 'Выдать доступ' : 'Новый QR',
                     small: true,
-                    icon: Icons.key_outlined,
-                    kind: st == PinStatus.none ? BtnKind.dark : BtnKind.outline,
-                    onPressed: () => unawaited(_issue(s, p)),
+                    icon: Icons.qr_code_2,
+                    kind: st == PinStatus.none ? BtnKind.primary : BtnKind.outline,
+                    onPressed: () => unawaited(_issueQrAccess(s, p)),
                   ),
                   if (st != PinStatus.none) ...[
                     const SizedBox(width: 8),

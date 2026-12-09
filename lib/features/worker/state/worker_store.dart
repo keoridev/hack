@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_base/core/auth/activation_code.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
@@ -8,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum LoginResult { ok, unknownTab, unknownPhone, wrongPin, blocked }
+
+enum ActivationResult { ok, invalidOrExpired, alreadyUsed, weakPin }
 
 enum RegisterResult { ok, invalidPhone, phoneTaken, emptyName }
 
@@ -196,6 +199,111 @@ class WorkerStore extends ChangeNotifier {
     final w = findByPhone(rawPhone);
     if (w == null) return LoginResult.unknownPhone;
     return login(w.tabNo, pin);
+  }
+
+  Map<String, ActivationCode> _readActivationCodes() {
+    final raw = _prefs.getString(kActivationCodesKey);
+    if (raw == null) return {};
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return map.map(
+      (k, v) => MapEntry(k, ActivationCode.fromJson(v as Map<String, dynamic>)),
+    );
+  }
+
+  /// Active (unused, non-expired) QR codes issued on this device.
+  List<ActivationCode> get availableActivationCodes {
+    final now = DateTime.now();
+    return _readActivationCodes().values.where((c) => c.isValidAt(now)).toList()
+      ..sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
+  }
+
+  /// Looks up a one-time activation code either by QR URI (`jailoo://activate?...`)
+  /// or by short 6-char code (`XXX-XXX`).
+  ActivationCode? lookupActivationCode(String rawInput) {
+    final now = DateTime.now();
+    final stored = _readActivationCodes();
+
+    final parsedQr = ActivationCode.tryParseQrPayload(rawInput);
+    if (parsedQr != null) {
+      final saved = stored[parsedQr.tabNo];
+      if (saved != null && saved.code == parsedQr.code) {
+        return saved.isValidAt(now) ? saved : null;
+      }
+      return parsedQr.isValidAt(now) ? parsedQr : null;
+    }
+
+    final normalized = ActivationCode.normalizeCode(rawInput);
+    if (normalized.isEmpty) return null;
+    for (final c in stored.values) {
+      if (ActivationCode.normalizeCode(c.code) == normalized) {
+        return c.isValidAt(now) ? c : null;
+      }
+    }
+    return null;
+  }
+
+  static bool isWeakPin(String pin) {
+    if (pin.length != 4 || int.tryParse(pin) == null) return true;
+    if (pin.split('').toSet().length == 1) return true;
+    const seq = '0123456789012';
+    const rev = '9876543210987';
+    return seq.contains(pin) || rev.contains(pin) || pin == '1111';
+  }
+
+  /// Consumes a one-time QR activation code, saves the worker's self-chosen PIN,
+  /// and signs the worker in immediately.
+  ActivationResult activateWithCode({
+    required ActivationCode code,
+    required String pin,
+  }) {
+    final now = DateTime.now();
+    if (code.isExpiredAt(now)) return ActivationResult.invalidOrExpired;
+    if (isWeakPin(pin)) return ActivationResult.weakPin;
+
+    final stored = _readActivationCodes();
+    final existing = stored[code.tabNo];
+    if (existing != null && existing.code == code.code && existing.used) {
+      return ActivationResult.alreadyUsed;
+    }
+
+    stored[code.tabNo] = code.copyWith(used: true);
+    unawaited(
+      _prefs.setString(
+        kActivationCodesKey,
+        jsonEncode(stored.map((k, v) => MapEntry(k, v.toJson()))),
+      ),
+    );
+    _savePin(code.tabNo, pin);
+
+    var worker = findByTab(code.tabNo);
+    if (worker == null) {
+      final camp = code.camp.contains('2700') ? Camp.camp2700 : Camp.pioneer;
+      final shift = code.shift.toLowerCase().contains('ноч') ? Shift.night : Shift.day;
+      worker = Worker(
+        tabNo: code.tabNo,
+        fullName: code.fullName,
+        isFemale: false,
+        department: code.dept.isEmpty ? 'Вахтовый персонал' : code.dept,
+        position: 'Сотрудник',
+        camp: camp,
+        shift: shift,
+        corpus: camp == Camp.camp2700 ? 'Л1' : 'П2',
+        room: camp == Camp.camp2700 ? 'Л1-104' : 'П2-204',
+        bed: 1,
+        floor: 2,
+        partnerName: '—',
+        shiftStart: today,
+        shiftEnd: today.add(const Duration(days: 15)),
+        status: StayStatus.onSite,
+        assignedBy: Assignment.algorithm,
+        phone: _defaultDemoPhone(code.tabNo),
+      );
+      _customWorkers[worker.tabNo] = worker;
+      _saveRegistered();
+    }
+
+    _activateSession(worker);
+    return ActivationResult.ok;
   }
 
   RegisterResult registerWithPhone({

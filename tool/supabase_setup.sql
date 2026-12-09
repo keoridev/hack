@@ -18,6 +18,9 @@ create table if not exists public.reports (
   answer        text not null default ''
 );
 
+-- Added later (photos, video): safe to run again on an existing table.
+alter table public.reports add column if not exists media text not null default '';
+
 alter table public.reports enable row level security;
 
 drop policy if exists "demo read" on public.reports;
@@ -34,5 +37,7 @@ on conflict (id) do nothing;
 
 drop policy if exists "demo media insert" on storage.objects;
 drop policy if exists "demo media read" on storage.objects;
+drop policy if exists "demo media update" on storage.objects;
 create policy "demo media insert" on storage.objects for insert to anon with check (bucket_id = 'report-media');
+create policy "demo media update" on storage.objects for update to anon using (bucket_id = 'report-media') with check (bucket_id = 'report-media');
 create policy "demo media read"   on storage.objects for select to anon using (bucket_id = 'report-media');

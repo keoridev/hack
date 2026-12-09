@@ -45,10 +45,10 @@ class _FakeSupabase {
         rows.firstWhere((r) => r['id'] == id).addAll(jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>);
         res.statusCode = 204;
       } else if (p.startsWith('/storage/v1/object/report-media/') && req.method == 'POST') {
-        files[p.split('/').last] = bytes;
+        files[p.replaceFirst('/storage/v1/object/report-media/', '')] = bytes;
         res.write(jsonEncode({'Key': p}));
       } else if (p.startsWith('/storage/v1/object/public/report-media/')) {
-        res.add(files[p.split('/').last] ?? <int>[]);
+        res.add(files[p.replaceFirst('/storage/v1/object/public/report-media/', '')] ?? <int>[]);
       } else {
         res.statusCode = 404;
       }
@@ -66,24 +66,42 @@ void main() {
     final b = SupabaseBackend(url: '$url/', key: 'sb_publishable_x');
 
     expect(await b.ping(), isTrue);
+    final id = newReportId();
+    // Files go first, the row follows; and a file can be replaced.
+    await b.upload(id, 'p0.jpg', Uint8List.fromList([1, 2, 3]));
+    await b.upload(id, 'p1.jpg', Uint8List.fromList([4, 5]));
+    await b.upload(id, 'a.wav', Uint8List.fromList(List.filled(100, 7)));
+    await b.upload(id, 'a.wav', Uint8List.fromList(List.filled(120, 7)));
     final r = await b.create(
+      id: id,
       tab: '1116',
       name: 'Иманалиев Адилет',
       place: 'П2-101, кровать 2',
       category: ReportCategory.water,
       text: 'Течёт кран',
-      photo: Uint8List.fromList([1, 2, 3]),
-      audio: Uint8List.fromList(List.filled(100, 7)),
+      media: ['p0.jpg', 'p1.jpg', 'v.mp4'],
+      hasAudio: true,
       audioSeconds: 4,
     );
-    expect(r.id, matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
-    expect(r.hasPhoto && r.hasAudio, isTrue);
+    expect(r.id, id);
+    expect(id, matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+    expect(r.photos, ['p0.jpg', 'p1.jpg']);
+    expect(r.video, 'v.mp4');
+    expect(r.hasAudio, isTrue);
     expect(r.audioSeconds, 4);
     expect(r.createdAt.isUtc, isFalse, reason: 'shown in local time');
-    expect(fake.files.keys, containsAll(['${r.id}.jpg', '${r.id}.wav']));
-    expect(b.audioUrl(r.id), '$url/storage/v1/object/public/report-media/${r.id}.wav');
+    expect(fake.files.keys, containsAll(['$id/p0.jpg', '$id/p1.jpg', '$id/a.wav']));
+    expect(fake.files['$id/a.wav']!.length, 120);
+    expect(b.mediaUrl(id, 'a.wav'), '$url/storage/v1/object/public/report-media/$id/a.wav');
 
-    await b.create(tab: '1206', name: 'Другой', place: 'П3-205', category: ReportCategory.heat, text: '');
+    await b.create(
+      id: newReportId(),
+      tab: '1206',
+      name: 'Другой',
+      place: 'П3-205',
+      category: ReportCategory.heat,
+      text: '',
+    );
     expect((await b.list()).length, 2);
     expect((await b.list(tab: '1116')).single.id, r.id);
 
@@ -106,15 +124,24 @@ void main() {
     await admin.refresh();
     final toast = <Report>[];
     admin.incoming.listen(toast.add);
-    await backend.create(tab: '1206', name: 'Самат', place: 'П3-205', category: ReportCategory.power, text: 'нет света');
+    await backend.create(
+      id: newReportId(),
+      tab: '1206',
+      name: 'Самат',
+      place: 'П3-205',
+      category: ReportCategory.power,
+      text: 'нет света',
+    );
     await admin.refresh();
     await Future<void>.delayed(Duration.zero);
     expect(admin.reports.single.name, 'Самат');
     expect(admin.newCount, 1);
     expect(toast.single.text, 'нет света');
 
-    final err = await ReportsStore(null, SupabaseBackend(url: 'http://127.0.0.1:1', key: 'k'))
-        .send(tab: '1', name: 'n', place: 'p', category: ReportCategory.other, text: '');
+    final err = await ReportsStore(
+      null,
+      SupabaseBackend(url: 'http://127.0.0.1:1', key: 'k'),
+    ).send(id: newReportId(), tab: '1', name: 'n', place: 'p', category: ReportCategory.other, text: '');
     expect(err, contains('нет интернета'));
   });
 }
