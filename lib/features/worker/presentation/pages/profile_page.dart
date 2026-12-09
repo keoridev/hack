@@ -85,7 +85,11 @@ class ProfilePage extends StatelessWidget {
             _ChoiceBlock<String>(
               title: store.t('prof.lang'),
               value: store.lang,
-              options: const [('ru', 'Русский'), ('ky', 'Кыргызча')],
+              options: const [
+                ('ru', 'Русский'),
+                ('ky', 'Кыргызча'),
+                ('en', 'English'),
+              ],
               onChanged: store.setLang,
             ),
             const SizedBox(height: 16),

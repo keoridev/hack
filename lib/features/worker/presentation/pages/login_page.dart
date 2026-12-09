@@ -1128,20 +1128,51 @@ class _LangToggle extends StatelessWidget {
   final String lang;
   final ValueChanged<String> onChanged;
 
+  static const _langs = [('ru', 'RU'), ('ky', 'KY'), ('en', 'EN')];
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return OutlinedButton(
-      onPressed: () => onChanged(lang == 'ru' ? 'ky' : 'ru'),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: c.textPrimary,
-        side: BorderSide(color: c.borderStrong, width: 1.5),
-        minimumSize: const Size(0, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.border),
       ),
-      child: Text(lang == 'ru' ? 'Кыргызча' : 'Русский'),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (code, label) in _langs)
+              GestureDetector(
+                onTap: () => onChanged(code),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: lang == code ? c.background : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: lang == code
+                        ? Border.all(color: c.borderStrong)
+                        : null,
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: lang == code ? c.textPrimary : c.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
