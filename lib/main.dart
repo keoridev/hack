@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  ReportsStore.useDemoCloud = true;
+  ReportsStore.useDemoCloud = !const bool.fromEnvironment('NO_CLOUD'); // --dart-define=NO_CLOUD=true: laptop relay
   final prefs = await SharedPreferences.getInstance();
   runApp(App(store: WorkerStore(prefs), admin: AdminStore(prefs), reports: ReportsStore(prefs)));
 }

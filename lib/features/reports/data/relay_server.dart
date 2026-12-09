@@ -9,9 +9,7 @@ const kRelayPort = 8787;
 /// post room reports here, the admin app reads them. Data lives until restart.
 class RelayServer {
   final _reports = <String, Map<String, dynamic>>{};
-  final _photos = <String, Uint8List>{};
-  final _audio = <String, Uint8List>{};
-  var _seq = 0;
+  final _media = <String, Uint8List>{}; // '<id>/<file>'
   HttpServer? _server;
 
   Future<HttpServer> start({int port = kRelayPort}) async {
@@ -27,7 +25,7 @@ class RelayServer {
     final res = req.response;
     res.headers
       ..set('Access-Control-Allow-Origin', '*')
-      ..set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS')
+      ..set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS')
       ..set('Access-Control-Allow-Headers', 'Content-Type');
     try {
       if (req.method == 'OPTIONS') return await _end(res, 204);
@@ -45,21 +43,25 @@ class RelayServer {
       }
       if (seg.length == 1 && req.method == 'POST') {
         final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
-        final id = 'R${DateTime.now().millisecondsSinceEpoch}-${_seq++}';
-        final photo = body.remove('photo') as String?;
-        final audio = body.remove('audio') as String?;
-        if (photo != null && photo.isNotEmpty) _photos[id] = base64Decode(photo);
-        if (audio != null && audio.isNotEmpty) _audio[id] = base64Decode(audio);
-        final r = {
-          ...body,
-          'id': id,
-          'createdAt': DateTime.now().toIso8601String(),
-          'status': 'sent',
-          'hasPhoto': _photos.containsKey(id),
-          'hasAudio': _audio.containsKey(id),
-        };
+        final id = (body['id'] as String?) ?? 'R${DateTime.now().millisecondsSinceEpoch}';
+        final r = {...body, 'id': id, 'createdAt': DateTime.now().toIso8601String(), 'status': 'sent'};
         _reports[id] = r;
         return await _json(res, r);
+      }
+      // Photos, video and voice are uploaded before and after the report itself.
+      if (seg.length == 4 && seg[2] == 'media') {
+        final key = '${seg[1]}/${seg[3]}';
+        if (req.method == 'PUT') {
+          final b = BytesBuilder(copy: false);
+          await for (final c in req) {
+            b.add(c);
+          }
+          _media[key] = b.takeBytes();
+          return await _json(res, {'ok': true});
+        }
+        final bytes = _media[key];
+        if (bytes == null) return await _end(res, 404);
+        return await _bytes(res, bytes, _type(seg[3]));
       }
       final r = seg.length >= 2 ? _reports[seg[1]] : null;
       if (r == null) return await _end(res, 404);
@@ -70,12 +72,6 @@ class RelayServer {
         }
         return await _json(res, r);
       }
-      if (seg.length == 3 && seg[2] == 'photo' && _photos[seg[1]] != null) {
-        return await _bytes(res, _photos[seg[1]]!, ContentType('image', 'jpeg'));
-      }
-      if (seg.length == 3 && seg[2] == 'audio' && _audio[seg[1]] != null) {
-        return await _bytes(res, _audio[seg[1]]!, ContentType('audio', 'wav'));
-      }
       return await _end(res, 404);
     } catch (e) {
       res.statusCode = 400;
@@ -83,6 +79,13 @@ class RelayServer {
       await res.close();
     }
   }
+
+  ContentType _type(String file) => switch (file.split('.').last) {
+    'jpg' => ContentType('image', 'jpeg'),
+    'wav' => ContentType('audio', 'wav'),
+    'mp4' => ContentType('video', 'mp4'),
+    _ => ContentType.binary,
+  };
 
   Future<void> _json(HttpResponse res, Object body) async {
     res.headers.contentType = ContentType.json;
