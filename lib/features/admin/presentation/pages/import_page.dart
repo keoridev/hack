@@ -31,13 +31,16 @@ class _ImportPageState extends State<ImportPage> {
   String fileQuery = '';
   String? fileCamp;
   String? fileShift;
+  String? fileSex;
   final _fileSearch = TextEditingController();
 
   // Filters for the allocation draft.
   String draftQuery = '';
   String? draftCamp;
   String? draftShift;
+  String? draftSex;
   final _draftSearch = TextEditingController();
+  final _draftKey = GlobalKey();
 
   bool get _isBusy => _loadingStage != null;
 
@@ -51,6 +54,7 @@ class _ImportPageState extends State<ImportPage> {
   bool _matchesPerson(Person p, String? bedId) {
     if (draftCamp != null && p.camp != draftCamp) return false;
     if (draftShift != null && p.shift != draftShift) return false;
+    if (draftSex != null && p.sex != draftSex) return false;
     final ql = draftQuery.toLowerCase();
     if (ql.isEmpty) return true;
     return p.id.toLowerCase().contains(ql) ||
@@ -64,6 +68,7 @@ class _ImportPageState extends State<ImportPage> {
   bool _matchesRow(RotationRow r) {
     if (fileCamp != null && r.camp != fileCamp) return false;
     if (fileShift != null && r.shift != fileShift) return false;
+    if (fileSex != null && r.sex != fileSex) return false;
     final ql = fileQuery.toLowerCase();
     if (ql.isEmpty) return true;
     return r.tab.toLowerCase().contains(ql) ||
@@ -163,6 +168,12 @@ class _ImportPageState extends State<ImportPage> {
       _loadingStage = null;
       _loadingFile = null;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _draftKey.currentContext;
+      if (c != null) {
+        Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+      }
+    });
   }
 
   void _resetFileFilters() {
@@ -171,6 +182,7 @@ class _ImportPageState extends State<ImportPage> {
       fileQuery = '';
       fileCamp = null;
       fileShift = null;
+      fileSex = null;
     });
   }
 
@@ -180,6 +192,7 @@ class _ImportPageState extends State<ImportPage> {
       draftQuery = '';
       draftCamp = null;
       draftShift = null;
+      draftSex = null;
     });
   }
 
@@ -241,14 +254,16 @@ class _ImportPageState extends State<ImportPage> {
             onDemoTap: (f) => _importDemo(s, f),
           ),
         if (list != null) ...[
-          _Quality(list: list),
+          _Quality(list: list, draft: draft),
           const SizedBox(height: 36),
           _UploadedRowsSection(
             list: list,
+            draft: draft,
             tab: fileTab,
             query: fileQuery,
             camp: fileCamp,
             shift: fileShift,
+            sex: fileSex,
             searchController: _fileSearch,
             matchesRow: _matchesRow,
             matchesIssue: _matchesIssue,
@@ -256,12 +271,15 @@ class _ImportPageState extends State<ImportPage> {
             onQueryChanged: (q) => setState(() => fileQuery = q),
             onCampChanged: (c) => setState(() => fileCamp = c),
             onShiftChanged: (sh) => setState(() => fileShift = sh),
+            onSexChanged: (x) => setState(() => fileSex = x),
             onReset: _resetFileFilters,
           ),
         ],
         if (draft != null) ...[
-          const SizedBox(height: 40),
+          SizedBox(key: _draftKey, height: 40),
           Rule('Черновик расселения ${dmy(draft.date)}'),
+          _DraftSummary(draft: draft),
+          const SizedBox(height: 20),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -310,7 +328,13 @@ class _ImportPageState extends State<ImportPage> {
                 label: (v) => v ?? 'Все смены',
                 onChanged: (v) => setState(() => draftShift = v),
               ),
-              if (draftQuery.isNotEmpty || draftCamp != null || draftShift != null)
+              Segments<String?>(
+                values: const [null, 'М', 'Ж'],
+                value: draftSex,
+                label: _sexLabel,
+                onChanged: (v) => setState(() => draftSex = v),
+              ),
+              if (draftQuery.isNotEmpty || draftCamp != null || draftShift != null || draftSex != null)
                 Btn(
                   'Сбросить',
                   small: true,
@@ -587,10 +611,20 @@ class _FileRow extends StatelessWidget {
   }
 }
 
+String _sexLabel(String? v) => switch (v) {
+      'М' => 'Мужчины',
+      'Ж' => 'Женщины',
+      _ => 'Все',
+    };
+
+int _men(Iterable<RotationRow> rows) => rows.where((r) => r.sex == 'М').length;
+int _women(Iterable<RotationRow> rows) => rows.where((r) => r.sex == 'Ж').length;
+
 class _Quality extends StatelessWidget {
-  const _Quality({required this.list});
+  const _Quality({required this.list, required this.draft});
 
   final RotationList list;
+  final AllocationResult? draft;
 
   @override
   Widget build(BuildContext context) {
@@ -598,103 +632,282 @@ class _Quality extends StatelessWidget {
     final blocks = list.issues.where((i) => i.level == IssueLevel.block).toList();
     final warns = list.issues.where((i) => i.level == IssueLevel.warn).toList();
     final skipped = s.skippedBefore(list.date);
+    final totalRows = list.arrivals.length + list.departures.length;
+    final badLines = {for (final i in list.issues) '${i.sheet}:${i.line}'}.length;
+    final okRows = (totalRows - badLines).clamp(0, totalRows);
+    final found = list.columns.values.toSet().length;
+    final need = fieldTitles.length;
+    final ok = blocks.isEmpty;
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _Steps(step: draft == null ? 1 : 2),
+      const SizedBox(height: 20),
+      Panel(
+        color: Colors.white,
+        border: ok ? AA.norma : AA.avariya,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(ok ? Icons.check_circle : Icons.cancel, size: 40, color: ok ? AA.norma : AA.avariya),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                ok ? 'Файл прочитан, ошибок нет' : 'В файле ${blocks.length} ошибок: расселение закрыто',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500, color: ok ? AA.norma : AA.avariya),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                ok
+                    ? (draft == null
+                        ? 'Нажмите «Запустить расселение» справа вверху. Это только черновик, ничего не сохранится, пока вы не подтвердите.'
+                        : 'Расселение посчитано ниже. Проверьте его и подтвердите справа вверху.')
+                    : 'Исправьте строки из списка ниже в Excel и загрузите файл заново.',
+                style: const TextStyle(fontSize: 16, height: 1.45, color: AA.darkGray),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 20),
+      KpiRow(children: [
+        Kpi(
+          label: 'Заезжают',
+          value: '${list.arrivals.length}',
+          note: 'мужчин ${_men(list.arrivals)} · женщин ${_women(list.arrivals)}',
+        ),
+        Kpi(
+          label: 'Уезжают',
+          value: '${list.departures.length}',
+          note: 'мужчин ${_men(list.departures)} · женщин ${_women(list.departures)}',
+        ),
+        Kpi(
+          label: 'Новые',
+          value: '${list.newcomers}',
+          note: 'своей кровати ещё нет, подберём',
+        ),
+        Kpi(
+          label: 'Замечания',
+          value: '${list.issues.length}',
+          color: blocks.isNotEmpty ? AA.avariya : null,
+          note: list.issues.isEmpty
+              ? 'всё чисто'
+              : 'ошибок ${blocks.length} · предупреждений ${warns.length}',
+        ),
+      ]),
+      const SizedBox(height: 20),
+      Panel(
+        child: Wrap(spacing: 40, runSpacing: 16, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          const Text('КАК МЫ ПРОЧИТАЛИ ФАЙЛ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1, color: AA.orange)),
+          _Stat('$found из $need', 'колонок найдено', good: found >= need - 1),
+          _Stat('$okRows из $totalRows', 'строк без замечаний', good: okRows == totalRows),
+          _Stat('${list.arrivals.length + list.departures.length}', 'человек в двух листах'),
+          _ColumnsToggle(list: list),
+        ]),
+      ),
+      if (skipped.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        Callout(
+          title: 'Сначала учтём ещё ${skipped.length} пересменок',
+          text: '${skipped.map((f) => dm(parseDate(f)!)).join(', ')} ещё не подтверждены. '
+              'Мы посчитаем их заранее, чтобы черновик был на реальное состояние на ${dm(list.date)}.',
+        ),
+      ],
+      if (list.issues.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        for (final i in list.issues.take(8))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(i.level == IssueLevel.block ? Icons.block : Icons.error_outline,
+                  size: 20, color: i.level == IssueLevel.block ? AA.avariya : AA.orange),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('${i.sheet}, строка ${i.line}: ${i.text}',
+                    style: const TextStyle(fontSize: 15, height: 1.4, color: AA.darkGray)),
+              ),
+            ]),
+          ),
+        if (list.issues.length > 8)
+          Text('и ещё ${list.issues.length - 8} во вкладке «Замечания»', style: const TextStyle(fontSize: 14, color: AA.gray)),
+      ],
+    ]);
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.value, this.label, {this.good});
+
+  final String value;
+  final String label;
+  final bool? good;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        if (good != null) ...[
+          Icon(good! ? Icons.check_circle_outline : Icons.warning_amber_rounded, size: 20, color: good! ? AA.norma : AA.orange),
+          const SizedBox(width: 8),
+        ],
+        Text(value, style: AA.number(22)),
+        const SizedBox(width: 8),
+        Text(label, style: const TextStyle(fontSize: 15, color: AA.gray)),
+      ]);
+}
+
+class _ColumnsToggle extends StatefulWidget {
+  const _ColumnsToggle({required this.list});
+
+  final RotationList list;
+
+  @override
+  State<_ColumnsToggle> createState() => _ColumnsToggleState();
+}
+
+class _ColumnsToggleState extends State<_ColumnsToggle> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Btn(
+        open ? 'Скрыть колонки' : 'Какие колонки нашли',
+        small: true,
+        kind: BtnKind.ghost,
+        icon: open ? Icons.expand_less : Icons.expand_more,
+        onPressed: () => setState(() => open = !open),
+      ),
+      if (open)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in widget.list.columns.entries)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                child: Text(
+                  e.key == (fieldTitles[e.value] ?? e.value) ? e.key : '${e.key} → ${fieldTitles[e.value] ?? e.value}',
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _Steps extends StatelessWidget {
+  const _Steps({required this.step});
+
+  /// 1 = file checked, press run. 2 = draft ready, press confirm.
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    const names = ['Файл загружен', 'Расселение', 'Подтверждение'];
+    final current = step; // index of the active step
+    return Row(children: [
+      for (var i = 0; i < names.length; i++) ...[
+        if (i > 0) const Expanded(child: Divider(height: 1, color: AA.gray300)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: i == current ? AA.orange : (i < current ? AA.gray100 : Colors.transparent),
+            borderRadius: BorderRadius.circular(999),
+            border: i > current ? Border.all(color: AA.gray300) : null,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (i < current)
+              const Icon(Icons.check, size: 16, color: AA.norma)
+            else
+              Text('${i + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: i == current ? Colors.white : AA.gray)),
+            const SizedBox(width: 8),
+            Text(names[i],
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == current ? Colors.white : AA.darkGray)),
+          ]),
+        ),
+      ],
+    ]);
+  }
+}
+
+class _DraftSummary extends StatelessWidget {
+  const _DraftSummary({required this.draft});
+
+  final AllocationResult draft;
+
+  @override
+  Widget build(BuildContext context) {
+    final none = draft.noPlace.length;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       KpiRow(children: [
-        Kpi(label: 'Заезжают', value: '${list.arrivals.length}', note: 'лист «Заезд»'),
-        Kpi(label: 'Уезжают', value: '${list.departures.length}', note: 'лист «Выезд»'),
-        Kpi(label: 'Новые сотрудники', value: '${list.newcomers}', note: 'кровать не закреплена'),
+        Kpi(label: 'На свою кровать', value: '${draft.returned.length}', note: 'вернулись на прежнее место'),
+        Kpi(label: 'Подобрали', value: '${draft.placed.length}', note: 'новые и переселяемые'),
         Kpi(
-          label: 'Ошибки',
-          value: '${blocks.length}',
-          color: blocks.isEmpty ? AA.norma : AA.avariya,
-          note: blocks.isEmpty ? 'расселение можно запускать' : 'исправьте файл',
+          label: 'Без места',
+          value: '$none',
+          color: none > 0 ? AA.avariya : AA.norma,
+          note: none > 0 ? 'нужно ваше решение' : 'места хватило всем',
         ),
-        Kpi(label: 'Предупреждения', value: '${warns.length}', note: 'не мешают расселению'),
+        Kpi(label: 'Освобождают', value: '${draft.departed.length}', note: 'уезжают с этой вахты'),
       ]),
-      const SizedBox(height: 24),
-      if (skipped.isNotEmpty) ...[
-        Callout(
-          title: 'Есть неподтверждённые пересменки до ${dmy(list.date)}',
-          text: '${skipped.map((f) => dm(parseDate(f)!)).join(', ')}: расселение посчитаем с их учётом, чтобы черновик был на реальное состояние этого дня.',
-        ),
-        const SizedBox(height: 24),
-      ],
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final colsBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Rule('Распознанные колонки'),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final e in list.columns.entries)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(10)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(e.key, style: const TextStyle(fontSize: 14)),
-                    const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward, size: 14, color: AA.gray)),
-                    Text(fieldTitles[e.value] ?? e.value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  ]),
-                ),
-            ]),
-          ]);
-
-          final checkBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Rule('Проверка данных'),
-            if (list.issues.isEmpty)
-              const Callout(
-                color: AA.norma,
-                icon: Icons.check_circle_outline,
-                title: 'Ошибок нет',
-                text: 'ФИО, пол, подразделение, смена и лагерь совпадают со справочником. Дублей нет.',
-              ),
-            for (final i in list.issues.take(8))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(i.level == IssueLevel.block ? Icons.block : Icons.error_outline,
-                      size: 20, color: i.level == IssueLevel.block ? AA.avariya : AA.orange),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text('${i.sheet}, строка ${i.line}: ${i.text}',
-                        style: const TextStyle(fontSize: 14, height: 1.4, color: AA.darkGray)),
-                  ),
-                ]),
-              ),
-            if (list.issues.length > 8)
-              Text('и ещё ${list.issues.length - 8}', style: const TextStyle(fontSize: 14, color: AA.gray)),
-          ]);
-
-          if (constraints.maxWidth < 860) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                colsBlock,
-                const SizedBox(height: 24),
-                checkBlock,
-              ],
-            );
-          }
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: colsBlock),
-              const SizedBox(width: 24),
-              Expanded(child: checkBlock),
-            ],
-          );
-        },
+      const SizedBox(height: 16),
+      Callout(
+        color: none > 0 ? AA.orange : AA.norma,
+        icon: none > 0 ? Icons.report_problem_outlined : Icons.check_circle_outline,
+        title: none > 0 ? 'Это черновик. Сначала решите вопрос с $none без места' : 'Это черновик, всё готово к подтверждению',
+        text: 'Нажмите на любого человека в списке ниже: увидите, почему ему выбрана именно эта комната. '
+            'Пока вы не нажали «Подтвердить расселение», вахтовики ничего не видят.',
       ),
     ]);
+  }
+}
+
+class _NewcomersExplain extends StatelessWidget {
+  const _NewcomersExplain({required this.count, required this.planned});
+
+  final int count;
+  final bool planned;
+
+  @override
+  Widget build(BuildContext context) => Callout(
+        title: 'Новые сотрудники: $count',
+        text: 'В списке отдела кадров у них стоит пометка «новый». Своей кровати за ними ещё нет, поэтому вернуть на прежнее место нельзя. '
+            'Комнату подбираем по порядку: 1) лагерь, где человек работает; 2) его смена, чтобы не будить ночных днём; '
+            '3) женщин только на женский этаж; 4) пустые комнаты бережём, сначала уплотняем занятые. '
+            '${planned ? 'Ниже у каждого написано, куда он попал и почему.' : 'После запуска расселения здесь появится, куда попал каждый и почему.'}',
+      );
+}
+
+class _NewcomerCard extends StatelessWidget {
+  const _NewcomerCard({required this.row, required this.draft});
+
+  final RotationRow row;
+  final AllocationResult draft;
+
+  @override
+  Widget build(BuildContext context) {
+    for (final p in [...draft.placed, ...draft.returned]) {
+      if (p.person.id == row.tab) return _PlacementTile(p: p, open: true);
+    }
+    for (final n in draft.noPlace) {
+      if (n.person.id == row.tab) return _NoPlaceTile(n: n);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Panel(
+        child: Text('${row.name} (${row.tab}): в расселении не участвует', style: const TextStyle(fontSize: 15, color: AA.gray)),
+      ),
+    );
   }
 }
 
 class _UploadedRowsSection extends StatelessWidget {
   const _UploadedRowsSection({
     required this.list,
+    required this.draft,
     required this.tab,
     required this.query,
     required this.camp,
     required this.shift,
+    required this.sex,
     required this.searchController,
     required this.matchesRow,
     required this.matchesIssue,
@@ -702,14 +915,17 @@ class _UploadedRowsSection extends StatelessWidget {
     required this.onQueryChanged,
     required this.onCampChanged,
     required this.onShiftChanged,
+    required this.onSexChanged,
     required this.onReset,
   });
 
   final RotationList list;
+  final AllocationResult? draft;
   final _FileTab tab;
   final String query;
   final String? camp;
   final String? shift;
+  final String? sex;
   final TextEditingController searchController;
   final bool Function(RotationRow) matchesRow;
   final bool Function(ImportIssue) matchesIssue;
@@ -717,6 +933,7 @@ class _UploadedRowsSection extends StatelessWidget {
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String?> onCampChanged;
   final ValueChanged<String?> onShiftChanged;
+  final ValueChanged<String?> onSexChanged;
   final VoidCallback onReset;
 
   @override
@@ -731,7 +948,7 @@ class _UploadedRowsSection extends StatelessWidget {
     final filteredIssues = tab == _FileTab.issues
         ? list.issues.where(matchesIssue).toList()
         : const <ImportIssue>[];
-    final hasFilters = query.isNotEmpty || camp != null || shift != null;
+    final hasFilters = query.isNotEmpty || camp != null || shift != null || sex != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -796,6 +1013,12 @@ class _UploadedRowsSection extends StatelessWidget {
                 label: (v) => v ?? 'Все смены',
                 onChanged: onShiftChanged,
               ),
+              Segments<String?>(
+                values: const [null, 'М', 'Ж'],
+                value: sex,
+                label: _sexLabel,
+                onChanged: onSexChanged,
+              ),
             ],
             if (hasFilters)
               Btn(
@@ -808,7 +1031,16 @@ class _UploadedRowsSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        if (tab == _FileTab.issues)
+        if (tab == _FileTab.newcomers && newcomersList.isNotEmpty) ...[
+          _NewcomersExplain(count: newcomersList.length, planned: draft != null),
+          const SizedBox(height: 16),
+        ],
+        if (tab == _FileTab.newcomers && draft != null && filteredRows.isNotEmpty)
+          ...[
+            for (final r in filteredRows)
+              _NewcomerCard(row: r, draft: draft!),
+          ]
+        else if (tab == _FileTab.issues)
           filteredIssues.isEmpty
               ? const _Empty('Замечаний по фильтру не найдено')
               : SimpleTable(
@@ -846,7 +1078,7 @@ class _UploadedRowsSection extends StatelessWidget {
               for (final r in filteredRows.take(50))
                 [
                   Cell(r.tab, number: true),
-                  Cell(r.name, strong: true, sub: r.isNew ? 'новый' : null),
+                  Cell(r.name, strong: true, sub: '${r.sex == 'Ж' ? 'женщина' : r.sex == 'М' ? 'мужчина' : 'пол не указан'}${r.isNew ? ' · новый' : ''}'),
                   Cell(r.dept, sub: r.position.isEmpty ? null : r.position),
                   Cell(r.shift),
                   Cell(campShort(r.camp)),
