@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
@@ -5,6 +9,7 @@ import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final kAdminNow = DateTime(2026, 12, 10, 13, 0);
 
@@ -35,10 +40,32 @@ class AttendanceSlot {
   final Map<String, bool?> marks = {};
 }
 
+enum PinStatus { none, active, blocked }
+
+class PinRecord {
+  const PinRecord({required this.pin, required this.issued, this.blocked = false});
+
+  final String pin;
+  final DateTime issued;
+  final bool blocked;
+
+  Map<String, Object> toJson() => {'pin': pin, 'at': issued.toIso8601String(), 'blocked': blocked};
+
+  static PinRecord fromJson(Map<String, dynamic> j) =>
+      PinRecord(pin: j['pin'] as String, issued: DateTime.parse(j['at'] as String), blocked: j['blocked'] == true);
+}
+
+/// Shared with the worker app through local storage (same key on one device).
+const kPinsKey = 'w.pins';
+
+/// All admin state in memory: camp, current occupancy, imports, draft, log.
 class AdminStore extends ChangeNotifier {
+  AdminStore([this._prefs]);
+
+  final SharedPreferences? _prefs;
   late CampModel model;
   Map<String, Stay> stays = {};
-  final Map<String, Person> extra = {};
+  final Map<String, Person> extra = {}; // newcomers placed by the algorithm
   final List<GuestBooking> guests = [];
   final List<LogEntry> log = [];
   final Map<String, Uint8List> _demoFiles = {};
@@ -51,14 +78,31 @@ class AdminStore extends ChangeNotifier {
   AllocationResult? draft;
   List<ForecastRow> forecast = [];
 
+  // Sport
   late List<SportSlotTemplate> schedule;
   final Map<String, int> capacityOverride = {};
   final Map<String, AttendanceSlot> attendance = {};
 
-  Map<String, Person> get people => {...model.people, ...extra};
+  Map<String, Person>? _peopleCache;
+
+  /// Directory + newcomers. Cached: the room plan reads it for every bed.
+  Map<String, Person> get people => _peopleCache ??= {...model.people, ...extra};
+
+  final Map<String, RotationList> _lists = {}; // parsed once, reused by the forecast
+  List<Violation>? _violations;
+
+  /// Hard-rule check of the current occupancy (rules 1–6).
+  List<Violation> get violations => _violations ??= Allocator(model, stays, extra: extra).audit();
+
+  void _changed() {
+    _peopleCache = null;
+    _violations = null;
+    notifyListeners();
+  }
 
   bool _started = false;
 
+  /// Loads the camp data the first time the admin is opened.
   void ensureLoaded() {
     if (_started) return;
     _started = true;
@@ -134,23 +178,28 @@ class AdminStore extends ChangeNotifier {
       schedule = List.of(kSchedule);
       for (final f in kRotationFiles) {
         final b = await rootBundle.load('assets/excel/rotation_$f.xlsx');
-        _demoFiles['Вахта_$f.xlsx'] = b.buffer.asUint8List();
+        final name = 'Вахта_$f.xlsx';
+        _demoFiles[name] = b.buffer.asUint8List();
+        _lists[f] = parseRotationXlsx(_demoFiles[name]!, name, directory: model.people);
       }
+      _loadPins();
       _buildAttendance();
       log.add(LogEntry(kAdminNow.subtract(const Duration(hours: 4)), 'Система',
           'Загружено состояние лагерей на 10.12.2026: ${stays.length} занятых кроватей из ${beds.length}'));
       loading = false;
-      notifyListeners();
+      _changed();
       await recomputeForecast();
     } catch (e, st) {
       loadError = '$e';
       debugPrint('$e $st');
       loading = false;
-      notifyListeners();
+      _changed();
     }
   }
 
   static String? _nz(String? s) => (s == null || s.isEmpty || s == '—' || s == '-') ? null : s;
+
+  // ------------------------------------------------------------ numbers
 
   Iterable<Bed> bedsOf({String? camp, String? corpus}) => model.beds.where((b) {
         final r = model.roomById[b.roomId]!;
@@ -179,6 +228,8 @@ class AdminStore extends ChangeNotifier {
 
   List<String> get demoFileNames => _demoFiles.keys.toList();
 
+  // ------------------------------------------------------------- import
+
   void importBytes(Uint8List bytes, String name) {
     imported = parseRotationXlsx(bytes, name, directory: people);
     draft = null;
@@ -186,7 +237,7 @@ class AdminStore extends ChangeNotifier {
         'Загружен файл $name: заезд ${imported!.arrivals.length}, выезд ${imported!.departures.length}, '
         'ошибок ${imported!.issues.where((i) => i.level == IssueLevel.block).length}, '
         'предупреждений ${imported!.issues.where((i) => i.level == IssueLevel.warn).length}'));
-    notifyListeners();
+    _changed();
   }
 
   void importDemo(String name) => importBytes(_demoFiles[name]!, name);
@@ -194,28 +245,30 @@ class AdminStore extends ChangeNotifier {
   void clearImport() {
     imported = null;
     draft = null;
-    notifyListeners();
+    _changed();
   }
 
+  /// Lists between the last applied rotation and [until] (exclusive) that were not applied.
   List<String> skippedBefore(DateTime until) => [
         for (final f in kRotationFiles)
           if (parseDate(f)!.isAfter(appliedUntil) && parseDate(f)!.isBefore(until)) f,
       ];
 
+  /// Runs the allocator. Earlier rotations that were not confirmed are applied
+  /// first, so the draft is computed on the real state of that day.
   void runAllocation() {
     final list = imported;
     if (list == null || list.blocked) return;
     var state = stays;
     final ex = Map.of(extra);
     for (final f in skippedBefore(list.date)) {
-      final l = parseRotationXlsx(_demoFiles['Вахта_$f.xlsx']!, f, directory: {...model.people, ...ex});
-      final r = Allocator(model, state, extra: ex).run(l);
+      final r = Allocator(model, state, extra: ex).run(_lists[f]!);
       state = r.stays;
       ex.addAll(r.newPeople);
     }
     draft = Allocator(model, state, extra: ex).run(list);
     _draftExtra = ex;
-    notifyListeners();
+    _changed();
   }
 
   Map<String, Person> _draftExtra = {};
@@ -234,10 +287,11 @@ class AdminStore extends ChangeNotifier {
         'Вахтовики видят комнату в приложении.'));
     imported = null;
     draft = null;
-    notifyListeners();
+    _changed();
     recomputeForecast();
   }
 
+  /// Commandant decision for a person without a bed: lift repair and re-run.
   void liftRepairAndRerun(String roomId) {
     final room = model.roomById[roomId];
     if (room == null || !room.repair) return;
@@ -247,6 +301,7 @@ class AdminStore extends ChangeNotifier {
     recomputeForecast();
   }
 
+  /// Exception: put the person into another corpus (profile rule broken on purpose).
   String? placeByException(NoPlace n, String corpus, String reason) {
     final d = draft;
     if (d == null) return null;
@@ -264,9 +319,96 @@ class AdminStore extends ChangeNotifier {
     d.noPlace.remove(n);
     d.placed.add(Placement(person: n.person, bedId: bed.id, why: why));
     log.add(LogEntry(DateTime.now(), kAdminUser, '${n.person.name} (${n.person.id}) заселён по исключению в ${bed.id}', reason: reason));
-    notifyListeners();
+    _changed();
     return null;
   }
+
+  // ---------------------------------------------------------- manual move
+
+  Allocator allocatorNow() => Allocator(model, stays, extra: extra);
+
+  /// Moves a person into [roomId] if the hard rules allow. Returns an error text otherwise.
+  String? moveTo(String personId, String roomId, {required String reason}) {
+    final a = allocatorNow();
+    final p = people[personId];
+    final room = model.roomById[roomId];
+    if (p == null || room == null) return 'Нет такого сотрудника или комнаты';
+    final block = a.moveBlock(p, room);
+    if (block != null) return block;
+    final bed = a.freeBeds(room).first;
+    final old = a.bedOf[personId];
+    final prev = old == null ? null : a.stays[old];
+    a.put(Stay(
+      bedId: bed.id,
+      personId: personId,
+      from: kAdminNow,
+      to: prev?.to ?? kAdminNow.add(const Duration(days: 15)),
+      source: StaySource.manual,
+      why: ['Переселён комендантом${old == null ? '' : ' из $old'}', if (reason.isNotEmpty) 'Причина: $reason'],
+    ));
+    stays = a.stays;
+    log.add(LogEntry(DateTime.now(), kAdminUser, '${p.name} (${p.id}) переселён ${old ?? 'без места'} → ${bed.id}',
+        reason: reason.isEmpty ? null : reason));
+    _changed();
+    recomputeForecast();
+    return null;
+  }
+
+  // ----------------------------------------------------------------- PINs
+
+  final Map<String, PinRecord> pins = {};
+
+  void _loadPins() {
+    final raw = _prefs?.getString(kPinsKey);
+    if (raw == null) return;
+    final m = jsonDecode(raw) as Map<String, dynamic>;
+    pins.addAll(m.map((k, v) => MapEntry(k, PinRecord.fromJson(v as Map<String, dynamic>))));
+  }
+
+  void _savePins() => _prefs?.setString(kPinsKey, jsonEncode(pins.map((k, v) => MapEntry(k, v.toJson()))));
+
+  PinStatus pinStatus(String tab) {
+    final r = pins[tab];
+    if (r == null) return PinStatus.none;
+    return r.blocked ? PinStatus.blocked : PinStatus.active;
+  }
+
+  static final _rnd = Random.secure();
+
+  /// New 4-digit PIN; avoids 0000-style and 1234-style codes. Shown once, never logged.
+  String issuePin(String tab) {
+    String pin;
+    do {
+      pin = List.generate(4, (_) => _rnd.nextInt(10)).join();
+    } while (_weak(pin));
+    final had = pins.containsKey(tab);
+    pins[tab] = PinRecord(pin: pin, issued: DateTime.now());
+    _savePins();
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        '${had ? 'Сброшен и выдан новый' : 'Выдан'} ПИН: ${people[tab]?.name ?? tab} ($tab)'));
+    _changed();
+    return pin;
+  }
+
+  static bool _weak(String p) {
+    if (p.split('').toSet().length == 1) return true;
+    const seq = '0123456789012';
+    const rev = '9876543210987';
+    return seq.contains(p) || rev.contains(p) || p == '1111' || p.startsWith('19') || p.startsWith('20');
+  }
+
+  void setBlocked(String tab, bool blocked, {required String reason}) {
+    final r = pins[tab];
+    if (r == null) return;
+    pins[tab] = PinRecord(pin: r.pin, issued: r.issued, blocked: blocked);
+    _savePins();
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        '${blocked ? 'Заблокирован' : 'Разблокирован'} вход: ${people[tab]?.name ?? tab} ($tab)',
+        reason: reason.isEmpty ? null : reason));
+    _changed();
+  }
+
+  // ----------------------------------------------------------- forecast
 
   Future<void> recomputeForecast() async {
     var state = stays;
@@ -275,16 +417,16 @@ class AdminStore extends ChangeNotifier {
     for (final f in kRotationFiles) {
       final date = parseDate(f)!;
       if (!date.isAfter(appliedUntil)) continue;
-      await Future<void>.delayed(Duration.zero);
-      final l = parseRotationXlsx(_demoFiles['Вахта_$f.xlsx']!, 'Вахта_$f.xlsx', directory: {...model.people, ...ex});
-      final r = Allocator(model, state, extra: ex).run(l);
+      final r = Allocator(model, state, extra: ex).run(_lists[f]!);
       state = r.stays;
       ex.addAll(r.newPeople);
       rows.add(ForecastRow(r));
     }
     forecast = rows;
-    notifyListeners();
+    _changed();
   }
+
+  // -------------------------------------------------------------- rooms
 
   String? toggleRepair(Room room, {required String reason}) {
     final busy = (model.bedsByRoom[room.id] ?? const <Bed>[]).where((b) => stays.containsKey(b.id)).length;
@@ -293,7 +435,7 @@ class AdminStore extends ChangeNotifier {
     log.add(LogEntry(DateTime.now(), kAdminUser,
         room.repair ? 'Комната ${room.id} закрыта на ремонт' : 'Комната ${room.id} снята с ремонта',
         reason: reason.isEmpty ? null : reason));
-    notifyListeners();
+    _changed();
     recomputeForecast();
     return null;
   }
@@ -303,9 +445,11 @@ class AdminStore extends ChangeNotifier {
     if (s == null) return;
     log.add(LogEntry(DateTime.now(), kAdminUser, 'Выселен ${people[s.personId]?.name ?? s.personId} из $bedId',
         reason: reason.isEmpty ? null : reason));
-    notifyListeners();
+    _changed();
     recomputeForecast();
   }
+
+  // -------------------------------------------------------------- sport
 
   int capacityOf(SportSlotTemplate t) => capacityOverride[_slotKey(t)] ?? t.capacity;
 
@@ -316,7 +460,7 @@ class AdminStore extends ChangeNotifier {
     capacityOverride[_slotKey(t)] = v.clamp(1, 60);
     log.add(LogEntry(DateTime.now(), kAdminUser,
         'Вместимость «${kindTitle(t.kind)}» (${_wd(t.weekday)} ${_hm(t.startMin)}): $old → ${capacityOf(t)}'));
-    notifyListeners();
+    _changed();
   }
 
   List<SportSlotTemplate> todaySlots() =>
@@ -347,7 +491,7 @@ class AdminStore extends ChangeNotifier {
 
   void mark(SportSlotTemplate t, String tab, bool? came) {
     attendanceOf(t).marks[tab] = came;
-    notifyListeners();
+    _changed();
   }
 
   void closeSession(SportSlotTemplate t) {
@@ -363,7 +507,7 @@ class AdminStore extends ChangeNotifier {
     log.add(LogEntry(DateTime.now(), 'Инструктор ${t.instructor}',
         'Закрыто занятие «${kindTitle(t.kind)}» ${_hm(t.startMin)}: пришли $came, не пришли ${a.names.length - came}'
         '${absent > 0 ? ' (из них $absent не отмечены — записаны как неявка)' : ''}'));
-    notifyListeners();
+    _changed();
   }
 
   static String _dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';

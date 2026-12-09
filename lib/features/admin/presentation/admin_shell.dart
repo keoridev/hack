@@ -19,6 +19,7 @@ const kAdminNav = [
   AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
+  AdminNav('/admin/access', 'Доступ и ПИН', Icons.key_outlined),
   AdminNav('/admin/sport', 'Спорт', Icons.fitness_center_outlined),
   AdminNav('/admin/rules', 'Правила', Icons.rule_outlined),
   AdminNav('/admin/log', 'Журнал', Icons.history_outlined),

@@ -99,6 +99,23 @@ class OverviewPage extends StatelessWidget {
             ),
           ),
         ]),
+        const SizedBox(height: 16),
+        Builder(builder: (_) {
+          final v = s.violations;
+          final ok = v.isEmpty;
+          return Row(children: [
+            Icon(ok ? Icons.verified_outlined : Icons.error_outline, size: 20, color: ok ? AA.norma : AA.avariya),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                ok
+                    ? 'Проверка правил 1–6: проверено ${s.stays.length} занятых кроватей, нарушений 0'
+                    : 'Проверка правил: нарушений ${v.length}. ${v.first.text}',
+                style: TextStyle(fontSize: 15, color: ok ? AA.darkGray : AA.avariya),
+              ),
+            ),
+          ]);
+        }),
         const SizedBox(height: 24),
         if (shortage.isNotEmpty) ...[
           Callout(
@@ -106,7 +123,7 @@ class OverviewPage extends StatelessWidget {
             icon: Icons.warning_amber_outlined,
             title: 'Нехватка мест ${dmy(shortage.first.$1)}',
             text: '${shortage.first.$2.person.name} (${shortage.first.$2.person.id}), ${shortage.first.$2.person.dept}: '
-                '${shortage.first.$2.why.length > 1 ? shortage.first.$2.why[1] : ''}. '
+                '${shortage.first.$2.reason}. '
                 'Узнали за ${shortage.first.$1.difference(kAdminNow).inDays} дней: есть время решить.',
             action: Btn('Разобрать', kind: BtnKind.dark, onPressed: () {
               s.importDemo('Вахта_${_ymd(shortage.first.$1)}.xlsx');

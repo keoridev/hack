@@ -1,6 +1,10 @@
 import 'package:app_base/core/theme/aa.dart';
 import 'package:flutter/material.dart';
 
+/// Desktop building blocks after the «Альянс Алтын» web design system:
+/// white page, #F4F4F4 panels (radius 24), regular-weight headings,
+/// caps orange labels with the «+» cross rule, one yellow action per screen.
+
 String dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 String dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
 String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -48,6 +52,97 @@ class AdminPage extends StatelessWidget {
   }
 }
 
+/// Page with a fixed header and one long virtualized list below
+/// (employees, PINs): only visible rows are built, so 1000 rows scroll smoothly.
+class AdminListPage extends StatelessWidget {
+  const AdminListPage({required this.title, required this.header, required this.table, this.subtitle, this.actions = const [], super.key});
+
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  final List<Widget> header;
+  final Widget table;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(40, 32, 40, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: const TextStyle(fontSize: 40, height: 1.08, fontWeight: FontWeight.w400, letterSpacing: -0.4)),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 8),
+                  Text(subtitle!, style: const TextStyle(fontSize: 18, height: 1.33, color: AA.gray)),
+                ],
+              ]),
+            ),
+            for (final a in actions) ...[const SizedBox(width: 12), a],
+          ]),
+          const SizedBox(height: 28),
+          ...header,
+          Expanded(child: table),
+        ],
+      ),
+    );
+  }
+}
+
+/// Table whose rows are built lazily (ListView.builder with a fixed row height).
+class VirtualTable extends StatelessWidget {
+  const VirtualTable({required this.columns, required this.flex, required this.count, required this.row, this.rowHeight = 64, this.empty, super.key});
+
+  final List<String> columns;
+  final List<int> flex;
+  final int count;
+  final List<Widget> Function(int) row;
+  final double rowHeight;
+  final String? empty;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(List<Widget> cells) => Row(children: [
+          for (var c = 0; c < cells.length; c++)
+            Expanded(flex: flex[c], child: Padding(padding: const EdgeInsets.only(right: 12), child: cells[c])),
+        ]);
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AA.rCard),
+        border: Border.all(color: AA.gray200),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        Container(
+          color: AA.gray100,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: line([for (final c in columns) Text(c.toUpperCase(), style: AA.label(AA.gray))]),
+        ),
+        Expanded(
+          child: count == 0
+              ? Center(child: Text(empty ?? 'Ничего не найдено', style: const TextStyle(fontSize: 16, color: AA.gray)))
+              : ListView.builder(
+                  itemCount: count,
+                  itemExtent: rowHeight,
+                  itemBuilder: (context, i) => RepaintBoundary(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      alignment: Alignment.centerLeft,
+                      decoration: const BoxDecoration(border: Border(top: BorderSide(color: AA.gray200))),
+                      child: line(row(i)),
+                    ),
+                  ),
+                ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Caps label · line · «+» · line.
 class Rule extends StatelessWidget {
   const Rule(this.text, {this.trailing, super.key});
 
@@ -109,6 +204,7 @@ class Panel extends StatelessWidget {
       );
 }
 
+/// Big number tile: label caps, number in tabular figures, note.
 class Kpi extends StatelessWidget {
   const Kpi({required this.label, required this.value, this.note, this.color, this.dark = false, super.key});
 
@@ -187,6 +283,7 @@ class Btn extends StatelessWidget {
   }
 }
 
+/// Status tag: only norma / avariya / neutral, as the brand allows.
 class Tag extends StatelessWidget {
   const Tag(this.text, {this.color = AA.gray, this.filled = false, super.key});
 
@@ -207,6 +304,7 @@ class Tag extends StatelessWidget {
       );
 }
 
+/// Plain table: header in caps grey, rows separated by thin lines.
 class SimpleTable extends StatelessWidget {
   const SimpleTable({required this.columns, required this.rows, this.flex, this.onTap, super.key});
 
@@ -227,7 +325,7 @@ class SimpleTable extends StatelessWidget {
           ],
         ),
       );
-      return DecoratedBox(
+      return Container(
         decoration: BoxDecoration(border: head ? null : const Border(top: BorderSide(color: AA.gray200))),
         child: i != null && onTap != null ? InkWell(onTap: () => onTap!(i), child: row) : row,
       );
@@ -242,7 +340,7 @@ class SimpleTable extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          ColoredBox(
+          Container(
             color: AA.gray100,
             child: line([for (final c in columns) Text(c.toUpperCase(), style: AA.label(AA.gray))], head: true),
           ),
@@ -279,6 +377,7 @@ class Cell extends StatelessWidget {
       );
 }
 
+/// Segmented control: dark active tab (#222) like the web site.
 class Segments<T> extends StatelessWidget {
   const Segments({required this.values, required this.value, required this.label, required this.onChanged, super.key});
 
@@ -313,6 +412,7 @@ class Segments<T> extends StatelessWidget {
       );
 }
 
+/// White notice with a coloured border; only the key word is coloured.
 class Callout extends StatelessWidget {
   const Callout({required this.title, required this.text, this.color = AA.orange, this.icon = Icons.info_outline, this.action, super.key});
 

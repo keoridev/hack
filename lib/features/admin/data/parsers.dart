@@ -113,11 +113,11 @@ RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<S
         line: line,
         tab: tab,
         name: at(r, 'name'),
-        sex: at(r, 'sex').toUpperCase().startsWith('Ж') ? 'Ж' : 'М',
+        sex: _sex(at(r, 'sex')),
         dept: at(r, 'dept'),
         position: at(r, 'position'),
-        shift: at(r, 'shift').toLowerCase().startsWith('н') ? 'Ночная' : 'Дневная',
-        camp: at(r, 'camp').contains('2700') ? kCamp2700 : kPioneer,
+        shift: _shift(at(r, 'shift')),
+        camp: _camp(at(r, 'camp')),
         from: parseDate(at(r, 'from')),
         to: parseDate(at(r, 'to')),
         note: at(r, 'note'),
@@ -131,6 +131,19 @@ RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<S
         continue;
       }
       final known = directory[tab];
+      for (final (v, f) in [(row.sex, 'sex'), (row.shift, 'shift'), (row.camp, 'camp')]) {
+        if (v.isNotEmpty) continue;
+        final raw = at(r, f);
+        final what = raw.isEmpty ? 'пусто' : 'непонятное значение «$raw»';
+        issues.add(ImportIssue(
+          IssueLevel.warn,
+          sheetName,
+          line,
+          known != null
+              ? '$tab ${row.name}: «${fieldTitles[f]}» — $what, взяли из справочника'
+              : '$tab ${row.name}: «${fieldTitles[f]}» — $what. Человек попадёт в «Без места» до уточнения',
+        ));
+      }
       if (known == null && !row.isNew && !isOut) {
         issues.add(ImportIssue(IssueLevel.warn, sheetName, line, '$tab ${row.name}: нет в справочнике сотрудников, будет заселён как новый'));
       }
@@ -138,10 +151,10 @@ RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<S
         if (known.name != row.name) {
           issues.add(ImportIssue(IssueLevel.warn, sheetName, line, '$tab: ФИО в файле «${row.name}», в справочнике «${known.name}»'));
         }
-        if (known.shift != row.shift) {
+        if (row.shift.isNotEmpty && known.shift != row.shift) {
           issues.add(ImportIssue(IssueLevel.warn, sheetName, line, '$tab ${row.name}: смена в файле «${row.shift}», в справочнике «${known.shift}»'));
         }
-        if (known.camp != row.camp) {
+        if (row.camp.isNotEmpty && known.camp != row.camp) {
           issues.add(ImportIssue(IssueLevel.warn, sheetName, line, '$tab ${row.name}: лагерь в файле «${row.camp}», в справочнике «${known.camp}»'));
         }
       }
@@ -167,4 +180,25 @@ RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<S
     columns: columns,
     issues: issues,
   );
+}
+
+String _sex(String v) {
+  final s = v.trim().toUpperCase();
+  if (s.startsWith('Ж')) return 'Ж';
+  if (s.startsWith('М')) return 'М';
+  return '';
+}
+
+String _shift(String v) {
+  final s = v.trim().toLowerCase();
+  if (s.startsWith('н')) return 'Ночная';
+  if (s.startsWith('д')) return 'Дневная';
+  return '';
+}
+
+String _camp(String v) {
+  final s = v.toLowerCase();
+  if (s.contains('2700')) return kCamp2700;
+  if (s.contains('пионер')) return kPioneer;
+  return '';
 }

@@ -68,9 +68,11 @@ class _LoginPageState extends State<LoginPage> {
     if (result != LoginResult.ok && mounted) {
       setState(() {
         _error = store.t(
-          result == LoginResult.unknownTab
-              ? 'login.unknownTab'
-              : 'login.wrongPin',
+          switch (result) {
+            LoginResult.unknownTab => 'login.unknownTab',
+            LoginResult.blocked => 'login.blocked',
+            _ => 'login.wrongPin',
+          },
         );
         _pin = '';
       });

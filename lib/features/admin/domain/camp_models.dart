@@ -182,10 +182,13 @@ class Placement {
 }
 
 class NoPlace {
-  const NoPlace({required this.person, required this.corpus, required this.why, required this.options});
+  const NoPlace({required this.person, required this.corpus, required this.reason, required this.why, required this.options});
 
   final Person person;
   final String corpus;
+
+  /// One plain sentence: why there is no bed.
+  final String reason;
   final List<String> why;
   final List<String> options;
 }

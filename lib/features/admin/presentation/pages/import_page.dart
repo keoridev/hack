@@ -313,6 +313,8 @@ class _NoPlaceTile extends StatelessWidget {
       sub: '${n.person.id} · ${n.person.dept} · ${n.person.shift.toLowerCase()} смена · нужен ${n.corpus}',
       tag: const Tag('Без места', color: AA.avariya, filled: true),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(n.reason, style: const TextStyle(fontSize: 18, height: 1.4, color: AA.black)),
+        const SizedBox(height: 12),
         _Why(lines: n.why),
         const SizedBox(height: 16),
         Text('ВАРИАНТЫ РЕШЕНИЯ', style: AA.label()),

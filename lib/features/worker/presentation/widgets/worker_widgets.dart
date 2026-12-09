@@ -275,10 +275,12 @@ class PassCard extends StatelessWidget {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: QrImageView(
-                  data: 'ZHAILOO|${w.tabNo}|${s.id}',
-                  size: 196,
-                  padding: EdgeInsets.zero,
+                child: RepaintBoundary(
+                  child: QrImageView(
+                    data: 'ZHAILOO|${w.tabNo}|${s.id}',
+                    size: 196,
+                    padding: EdgeInsets.zero,
+                  ),
                 ),
               ),
             ),

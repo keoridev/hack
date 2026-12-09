@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:app_base/features/worker/domain/models.dart';
@@ -6,7 +7,7 @@ import 'package:app_base/features/worker/l10n/strings.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum LoginResult { ok, unknownTab, wrongPin }
+enum LoginResult { ok, unknownTab, wrongPin, blocked }
 
 enum BookResult { booked, queued, conflict, limit, past }
 
@@ -80,12 +81,21 @@ class WorkerStore extends ChangeNotifier {
           user?.shift == Shift.night ? ThemeMode.dark : ThemeMode.light,
       };
 
+  ({String pin, bool blocked})? _issuedPin(String tab) {
+    final raw = _prefs.getString('w.pins');
+    if (raw == null) return null;
+    final r = (jsonDecode(raw) as Map<String, dynamic>)[tab] as Map<String, dynamic>?;
+    return r == null ? null : (pin: r['pin'] as String, blocked: r['blocked'] == true);
+  }
+
   bool isKnownTab(String tab) => kWorkers.any((w) => w.tabNo == tab);
 
   LoginResult login(String tab, String pin) {
     final w = kWorkers.where((w) => w.tabNo == tab).firstOrNull;
     if (w == null) return LoginResult.unknownTab;
-    if (pin != kDemoPin) return LoginResult.wrongPin;
+    final issued = _issuedPin(tab);
+    if (issued != null && issued.blocked) return LoginResult.blocked;
+    if (pin != (issued?.pin ?? kDemoPin)) return LoginResult.wrongPin;
     _demoPromotion?.cancel();
     user = w;
     _sessions.clear();

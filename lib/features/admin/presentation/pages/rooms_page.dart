@@ -1,4 +1,5 @@
 import 'package:app_base/core/theme/aa.dart';
+import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
@@ -15,16 +16,19 @@ class RoomsPage extends StatefulWidget {
   State<RoomsPage> createState() => _RoomsPageState();
 }
 
+enum _Tab { plan, move }
+
 class _RoomsPageState extends State<RoomsPage> {
   late String camp = widget.camp ?? kPioneer;
   late String? corpus = widget.corpus;
+  _Tab tab = _Tab.plan;
 
   @override
   Widget build(BuildContext context) {
     final s = context.admin;
     final corpora = s.corpora(camp);
     final cur = corpora.contains(corpus) ? corpus! : corpora.first;
-    final rooms = s.model.rooms.where((r) => r.camp == camp && r.corpus == cur).toList();
+    final rooms = s.model.zone(camp, cur);
     final floors = {for (final r in rooms) r.floor}.toList()..sort();
     final c = s.count(camp: camp, corpus: cur);
 
@@ -32,6 +36,14 @@ class _RoomsPageState extends State<RoomsPage> {
       title: 'Номерной фонд',
       subtitle: 'Корпус $cur · ${kCorpusWho[cur] ?? ''} · мест ${c.total}, занято ${c.busy}, свободно ${c.free}'
           '${c.repair > 0 ? ', на ремонте ${c.repair}' : ''}',
+      actions: [
+        Segments<_Tab>(
+          values: _Tab.values,
+          value: tab,
+          label: (v) => v == _Tab.plan ? 'План корпуса' : 'Переселение',
+          onChanged: (v) => setState(() => tab = v),
+        ),
+      ],
       children: [
         Row(children: [
           Segments<String>(
@@ -46,11 +58,243 @@ class _RoomsPageState extends State<RoomsPage> {
           const SizedBox(width: 16),
           Segments<String>(values: corpora, value: cur, label: (v) => v, onChanged: (v) => setState(() => corpus = v)),
           const Spacer(),
-          const _Legend(),
+          if (tab == _Tab.plan) const _Legend(),
         ]),
         const SizedBox(height: 32),
-        for (final f in floors) _Floor(rooms: rooms.where((r) => r.floor == f).toList(), floor: f),
+        if (tab == _Tab.plan)
+          for (final f in floors) _Floor(rooms: rooms.where((r) => r.floor == f).toList(), floor: f)
+        else
+          _MovePanel(rooms: rooms, onCamp: (cmp, crp) => setState(() {
+                camp = cmp;
+                corpus = crp;
+              })),
       ],
+    );
+  }
+}
+
+/// Manual move: pick a person, every room says "можно" or why not.
+class _MovePanel extends StatefulWidget {
+  const _MovePanel({required this.rooms, required this.onCamp});
+
+  final List<Room> rooms;
+  final void Function(String camp, String corpus) onCamp;
+
+  @override
+  State<_MovePanel> createState() => _MovePanelState();
+}
+
+class _MovePanelState extends State<_MovePanel> {
+  String q = '';
+  String? personId;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.admin;
+    final p = personId == null ? null : s.people[personId];
+    final ql = q.toLowerCase();
+    final found = ql.length < 2
+        ? const <Person>[]
+        : s.people.values
+            .where((x) => !x.isGuest && (x.id.contains(ql) || x.name.toLowerCase().contains(ql)))
+            .take(8)
+            .toList();
+    final a = s.allocatorNow();
+    final cur = p == null ? null : a.bedOf[p.id];
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Panel(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: 380,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('1. КОГО ПЕРЕСЕЛЯЕМ', style: AA.label()),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _search,
+                onChanged: (v) => setState(() => q = v.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Таб. № или ФИО',
+                  prefixIcon: Icon(Icons.search, color: AA.gray),
+                  fillColor: Colors.white,
+                ),
+              ),
+              for (final x in found)
+                InkWell(
+                  onTap: () => setState(() {
+                    personId = x.id;
+                    q = '';
+                    _search.clear();
+                    final bed = a.bedOf[x.id];
+                    final room = bed == null ? null : s.model.roomOf(bed);
+                    widget.onCamp(x.camp, room?.corpus ?? s.model.corpusFor(x));
+                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                    child: Row(children: [
+                      SizedBox(width: 56, child: Text(x.id, style: AA.number(15, color: AA.gray))),
+                      Expanded(child: Text(x.name, style: const TextStyle(fontSize: 16))),
+                      Text(a.bedOf[x.id] ?? 'дома', style: const TextStyle(fontSize: 14, color: AA.gray)),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 32),
+          Expanded(
+            child: p == null
+                ? const Padding(
+                    padding: EdgeInsets.only(top: 28),
+                    child: Text(
+                      'Найдите сотрудника слева. Ниже каждая комната покажет, можно ли туда переселить и почему нет. '
+                      'Правила 1–6 проверяются автоматически, нарушить их нельзя.',
+                      style: TextStyle(fontSize: 16, height: 1.5, color: AA.darkGray),
+                    ),
+                  )
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('2. СОТРУДНИК', style: AA.label()),
+                    const SizedBox(height: 12),
+                    Text(p.name, style: const TextStyle(fontSize: 26)),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${p.id} · ${p.dept} · ${p.shift.toLowerCase()} смена · ${campShort(p.camp)}${p.female ? ' · женщина' : ''}',
+                      style: const TextStyle(fontSize: 16, color: AA.darkGray),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(cur == null ? 'Сейчас без места' : 'Сейчас: $cur · по профилю корпус ${s.model.corpusFor(p)}',
+                        style: const TextStyle(fontSize: 16, color: AA.darkGray)),
+                  ]),
+          ),
+        ]),
+      ),
+      if (p != null) ...[
+        const SizedBox(height: 32),
+        Rule('3. Куда · ${widget.rooms.isEmpty ? '' : widget.rooms.first.corpus}'),
+        const SizedBox(height: 16),
+        ..._targets(p, a),
+      ],
+    ]);
+  }
+}
+
+extension on _MovePanelState {
+  /// Allowed rooms as tiles; refusals grouped by reason in one compact block.
+  List<Widget> _targets(Person p, Allocator a) {
+    final ok = <Room>[];
+    final refused = <String, List<String>>{};
+    for (final r in widget.rooms) {
+      final b = a.moveBlock(p, r);
+      if (b == null) {
+        ok.add(r);
+      } else {
+        refused.putIfAbsent(b.replaceFirst('Нельзя переселить: ', ''), () => []).add(r.id);
+      }
+    }
+    return [
+      if (ok.isEmpty)
+        const Callout(
+          color: AA.darkGray,
+          title: 'В этом корпусе переселить некуда',
+          text: 'Выберите другой корпус выше или освободите место. Причины по комнатам — ниже.',
+        )
+      else
+        Wrap(spacing: 12, runSpacing: 12, children: [for (final r in ok) _MoveTile(room: r, person: p, a: a)]),
+      if (refused.isNotEmpty) ...[
+        const SizedBox(height: 28),
+        Text('НЕЛЬЗЯ · ${refused.values.fold(0, (n, l) => n + l.length)} КОМНАТ', style: AA.label(AA.gray)),
+        const SizedBox(height: 12),
+        Panel(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Column(children: [
+            for (final e in refused.entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.block, size: 18, color: AA.gray)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(e.key[0].toUpperCase() + e.key.substring(1), style: const TextStyle(fontSize: 16, height: 1.35)),
+                      const SizedBox(height: 4),
+                      Text('${e.value.length} · ${e.value.join(', ')}',
+                          style: const TextStyle(fontSize: 14, height: 1.4, color: AA.gray)),
+                    ]),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+      ],
+    ];
+  }
+}
+
+class _MoveTile extends StatelessWidget {
+  const _MoveTile({required this.room, required this.person, required this.a});
+
+  final Room room;
+  final Person person;
+  final Allocator a;
+
+  @override
+  Widget build(BuildContext context) {
+    final block = a.moveBlock(person, room);
+    final ok = block == null;
+    final busy = a.busyIn(room.id), beds = a.bedsIn(room.id);
+    final warn = ok ? a.moveWarning(person, room) : null;
+    return RepaintBoundary(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: !ok
+            ? null
+            : () async {
+                final s = context.admin;
+                final reason = await askReason(context,
+                    title: 'Переселить ${person.name} в ${room.id}?',
+                    hint: warn ?? 'Причина переселения, попадёт в журнал',
+                    ok: 'Переселить');
+                if (reason == null) return;
+                final err = s.moveTo(person.id, room.id, reason: reason);
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(err ?? '${person.name} переселён в ${room.id}'),
+                  backgroundColor: err == null ? AA.norma : AA.avariya,
+                ));
+              },
+        child: Container(
+          width: 236,
+          height: 128,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: ok ? Colors.white : AA.gray100,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: ok ? AA.norma : AA.gray200, width: ok ? 1.5 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text(room.id, style: AA.number(18, color: ok ? AA.black : AA.gray)),
+              const Spacer(),
+              Text('$busy/$beds', style: AA.number(15, color: AA.gray)),
+            ]),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Text(
+                ok ? (warn ?? 'Можно переселить') : block.replaceFirst('Нельзя переселить: ', ''),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, height: 1.35, color: ok ? (warn == null ? AA.norma : AA.orange) : AA.gray),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -92,7 +336,7 @@ class _Floor extends StatelessWidget {
     final grid = Wrap(
       spacing: 14,
       runSpacing: 14,
-      children: [for (final r in rooms) _RoomCard(room: r)],
+      children: [for (final r in rooms) RepaintBoundary(child: _RoomCard(room: r))],
     );
     final head = Row(children: [
       if (female) ...[const Icon(Icons.woman_outlined, color: AA.orange, size: 22), const SizedBox(width: 6)],

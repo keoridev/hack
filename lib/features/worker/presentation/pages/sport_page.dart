@@ -129,7 +129,7 @@ class _SportPageState extends State<SportPage> {
       for (final s in list)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: SessionCard(session: s),
+          child: RepaintBoundary(child: SessionCard(session: s)),
         ),
     ];
   }
