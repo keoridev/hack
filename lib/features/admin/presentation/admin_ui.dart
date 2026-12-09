@@ -57,7 +57,12 @@ class AdminPage extends StatelessWidget {
                 children: [
                   titleBlock,
                   const SizedBox(height: 16),
-                  Wrap(spacing: 12, runSpacing: 10, children: actions),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
                 ],
               );
             }
@@ -73,6 +78,7 @@ class AdminPage extends StatelessWidget {
                       spacing: 12,
                       runSpacing: 10,
                       alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: actions,
                     ),
                   ),
