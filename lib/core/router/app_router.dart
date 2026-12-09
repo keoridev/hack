@@ -7,6 +7,7 @@ import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
 import 'package:app_base/features/admin/presentation/pages/people_page.dart';
 import 'package:app_base/features/admin/presentation/pages/rooms_page.dart';
 import 'package:app_base/features/admin/presentation/pages/rules_log_pages.dart';
+import 'package:app_base/features/admin/presentation/pages/scalability_page.dart';
 import 'package:app_base/features/admin/presentation/pages/sport_admin_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/presentation/pages/bookings_page.dart';
@@ -57,6 +58,7 @@ abstract final class AppRouter {
               ),
               GoRoute(path: '/admin/people', pageBuilder: (_, _) => const NoTransitionPage(child: PeoplePage())),
               GoRoute(path: '/admin/sport', pageBuilder: (_, _) => const NoTransitionPage(child: SportAdminPage())),
+              GoRoute(path: '/admin/scale', pageBuilder: (_, _) => const NoTransitionPage(child: ScalabilityPage())),
               GoRoute(path: '/admin/rules', pageBuilder: (_, _) => const NoTransitionPage(child: RulesPage())),
               GoRoute(path: '/admin/access', pageBuilder: (_, _) => const NoTransitionPage(child: AccessPage())),
               GoRoute(path: '/admin/log', pageBuilder: (_, _) => const NoTransitionPage(child: LogPage())),
