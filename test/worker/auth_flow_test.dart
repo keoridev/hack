@@ -92,4 +92,112 @@ void main() {
     expect(workerStore.user, isNull);
     expect(find.text('Введите табельный номер'), findsOneWidget);
   });
+
+  testWidgets(
+      'Google-style phone + PIN registration, logout, and sign-in by phone',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    tester.view.physicalSize = const Size(400, 920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final workerStore = WorkerStore(prefs);
+    final adminStore = AdminStore();
+
+    await tester.pumpWidget(App(store: workerStore, admin: adminStore));
+    await tester.pumpAndSettle();
+
+    final createBtn = find.text('Создать аккаунт');
+    await tester.ensureVisible(createBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Регистрация в Жайлоо'), findsOneWidget);
+
+    for (final digit in ['7', '0', '0', '1', '2', '3', '4', '5', '6']) {
+      await tester.tap(find.widgetWithText(InkWell, digit));
+      await tester.pump();
+    }
+    final next1 = find.text('Далее');
+    await tester.ensureVisible(next1);
+    await tester.pumpAndSettle();
+    await tester.tap(next1);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Данные сотрудника'), findsOneWidget);
+    expect(find.text('+996 (700) 12-34-56'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Турсунов Канат');
+    await tester.pump();
+
+    final next2 = find.text('Далее');
+    await tester.ensureVisible(next2);
+    await tester.pumpAndSettle();
+    await tester.tap(next2);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Придумайте PIN-код'), findsOneWidget);
+    for (final digit in ['2', '5', '8', '0']) {
+      await tester.tap(find.widgetWithText(InkWell, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('Повторите PIN-код'), findsOneWidget);
+    for (final digit in ['2', '5', '8', '0']) {
+      await tester.tap(find.widgetWithText(InkWell, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(workerStore.user?.fullName, 'Турсунов Канат');
+    expect(workerStore.user?.formattedPhone, '+996 (700) 12-34-56');
+    expect(find.textContaining('Здравствуйте'), findsOneWidget);
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+    expect(find.text('Турсунов Канат'), findsOneWidget);
+    expect(find.text('+996 (700) 12-34-56'), findsOneWidget);
+
+    final logoutBtn = find.text('Выйти');
+    await tester.ensureVisible(logoutBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(logoutBtn);
+    await tester.pumpAndSettle();
+
+    expect(workerStore.user, isNull);
+
+    await tester.tap(find.text('Телефон'));
+    await tester.pumpAndSettle();
+    expect(find.text('Вход по номеру телефона'), findsOneWidget);
+
+    for (final digit in ['7', '0', '0', '1', '2', '3', '4', '5', '6']) {
+      await tester.tap(find.widgetWithText(InkWell, digit));
+      await tester.pump();
+    }
+    final nextLogin = find.text('Далее');
+    await tester.ensureVisible(nextLogin);
+    await tester.pumpAndSettle();
+    await tester.tap(nextLogin);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Введите PIN-код'), findsOneWidget);
+    expect(find.text('Турсунов Канат'), findsOneWidget);
+
+    for (final digit in ['2', '5', '8', '0']) {
+      await tester.tap(find.widgetWithText(InkWell, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(workerStore.user?.fullName, 'Турсунов Канат');
+  });
 }

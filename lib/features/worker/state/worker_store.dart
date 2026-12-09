@@ -7,7 +7,9 @@ import 'package:app_base/features/worker/l10n/strings.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum LoginResult { ok, unknownTab, wrongPin, blocked }
+enum LoginResult { ok, unknownTab, unknownPhone, wrongPin, blocked }
+
+enum RegisterResult { ok, invalidPhone, phoneTaken, emptyName }
 
 enum BookResult { booked, queued, conflict, limit, past }
 
@@ -38,9 +40,10 @@ class WorkerStore extends ChangeNotifier {
     final savedTheme = (_prefs.getInt(_kTheme) ?? ThemePref.light.index)
         .clamp(0, ThemePref.values.length - 1);
     themePref = ThemePref.values[savedTheme];
+    _loadRegistered();
     final saved = _prefs.getString(_kUser);
     if (saved != null) {
-      user = kWorkers.where((w) => w.tabNo == saved).firstOrNull;
+      user = findByTab(saved);
       if (user != null) {
         notices.addAll(_seedNotices(user!));
       }
@@ -52,10 +55,15 @@ class WorkerStore extends ChangeNotifier {
   static const _kScale = 'w.scale';
   static const _kTheme = 'w.theme';
   static const _kUser = 'w.user';
+  static const _kPhones = 'w.phones';
+  static const _kRegistered = 'w.registered_workers';
+  static const _kPins = 'w.pins';
 
   final SharedPreferences _prefs;
   final Map<String, SportSession> _sessions = {};
   final Map<String, Booking> _bookings = {};
+  final Map<String, Worker> _customWorkers = {};
+  final Map<String, String> _phonesByTab = {};
   final _events = StreamController<StoreEvent>.broadcast();
   final List<HomeNotice> notices = [];
   Timer? _demoPromotion;
@@ -81,21 +89,212 @@ class WorkerStore extends ChangeNotifier {
           user?.shift == Shift.night ? ThemeMode.dark : ThemeMode.light,
       };
 
-  ({String pin, bool blocked})? _issuedPin(String tab) {
-    final raw = _prefs.getString('w.pins');
-    if (raw == null) return null;
-    final r = (jsonDecode(raw) as Map<String, dynamic>)[tab] as Map<String, dynamic>?;
-    return r == null ? null : (pin: r['pin'] as String, blocked: r['blocked'] == true);
+  static String _defaultDemoPhone(String tabNo) {
+    final digits = tabNo.replaceAll(RegExp(r'\D'), '').padLeft(4, '0');
+    return '55500${digits.substring(digits.length - 4)}';
   }
 
-  bool isKnownTab(String tab) => kWorkers.any((w) => w.tabNo == tab);
+  void _loadRegistered() {
+    final rawPhones = _prefs.getString(_kPhones);
+    if (rawPhones != null) {
+      final map = jsonDecode(rawPhones) as Map<String, dynamic>;
+      map.forEach((k, v) => _phonesByTab[k] = '$v');
+    }
+    final rawWorkers = _prefs.getString(_kRegistered);
+    if (rawWorkers != null) {
+      final list = jsonDecode(rawWorkers) as List<dynamic>;
+      for (final item in list) {
+        final w = Worker.fromJson(item as Map<String, dynamic>);
+        _customWorkers[w.tabNo] = w;
+        if (w.phone.isNotEmpty) {
+          _phonesByTab[w.tabNo] = normalizePhoneDigits(w.phone);
+        }
+      }
+    }
+  }
+
+  void _saveRegistered() {
+    unawaited(_prefs.setString(_kPhones, jsonEncode(_phonesByTab)));
+    unawaited(
+      _prefs.setString(
+        _kRegistered,
+        jsonEncode([for (final w in _customWorkers.values) w.toJson()]),
+      ),
+    );
+  }
+
+  Worker _withPhone(Worker w) {
+    final p = _phonesByTab[w.tabNo] ??
+        (w.phone.isNotEmpty ? normalizePhoneDigits(w.phone) : _defaultDemoPhone(w.tabNo));
+    return w.copyWith(phone: p);
+  }
+
+  List<Worker> get allWorkers {
+    final map = <String, Worker>{
+      for (final w in kWorkers) w.tabNo: _withPhone(w),
+      for (final e in _customWorkers.entries) e.key: _withPhone(e.value),
+    };
+    return map.values.toList();
+  }
+
+  Worker? findByTab(String tab) {
+    final clean = tab.trim();
+    if (clean.isEmpty) return null;
+    final custom = _customWorkers[clean];
+    if (custom != null) return _withPhone(custom);
+    final base = kWorkers.where((w) => w.tabNo == clean).firstOrNull;
+    return base == null ? null : _withPhone(base);
+  }
+
+  Worker? findByPhone(String rawPhone) {
+    final norm = normalizePhoneDigits(rawPhone);
+    if (norm.length != 9) return null;
+    for (final w in allWorkers) {
+      if (normalizePhoneDigits(w.phone) == norm) return w;
+    }
+    return null;
+  }
+
+  ({String pin, bool blocked})? _issuedPin(String tab) {
+    final raw = _prefs.getString(_kPins);
+    if (raw == null) return null;
+    final r =
+        (jsonDecode(raw) as Map<String, dynamic>)[tab] as Map<String, dynamic>?;
+    return r == null
+        ? null
+        : (pin: r['pin'] as String, blocked: r['blocked'] == true);
+  }
+
+  void _savePin(String tab, String pin) {
+    final raw = _prefs.getString(_kPins);
+    final map = raw == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(raw) as Map<String, dynamic>);
+    map[tab] = {
+      'pin': pin,
+      'at': DateTime.now().toIso8601String(),
+      'blocked': false,
+    };
+    unawaited(_prefs.setString(_kPins, jsonEncode(map)));
+  }
+
+  bool isKnownTab(String tab) => findByTab(tab) != null;
+
+  bool isKnownPhone(String phone) => findByPhone(phone) != null;
 
   LoginResult login(String tab, String pin) {
-    final w = kWorkers.where((w) => w.tabNo == tab).firstOrNull;
+    final w = findByTab(tab);
     if (w == null) return LoginResult.unknownTab;
-    final issued = _issuedPin(tab);
+    final issued = _issuedPin(w.tabNo);
     if (issued != null && issued.blocked) return LoginResult.blocked;
     if (pin != (issued?.pin ?? kDemoPin)) return LoginResult.wrongPin;
+    _activateSession(w);
+    return LoginResult.ok;
+  }
+
+  LoginResult loginByPhone(String rawPhone, String pin) {
+    final w = findByPhone(rawPhone);
+    if (w == null) return LoginResult.unknownPhone;
+    return login(w.tabNo, pin);
+  }
+
+  RegisterResult registerWithPhone({
+    required String rawPhone,
+    required String fullName,
+    required String pin,
+    String? tabNo,
+    Camp camp = Camp.pioneer,
+    Shift shift = Shift.day,
+    bool isFemale = false,
+  }) {
+    final norm = normalizePhoneDigits(rawPhone);
+    if (norm.length != 9) return RegisterResult.invalidPhone;
+    final cleanTab = (tabNo ?? '').trim();
+    final existingByPhone = findByPhone(norm);
+    if (existingByPhone != null && existingByPhone.tabNo != cleanTab) {
+      return RegisterResult.phoneTaken;
+    }
+
+    final existingByTab = cleanTab.isEmpty ? null : findByTab(cleanTab);
+    if (existingByTab != null) {
+      final updatedName =
+          fullName.trim().isEmpty ? existingByTab.fullName : fullName.trim();
+      final updated = Worker(
+        tabNo: existingByTab.tabNo,
+        fullName: updatedName,
+        isFemale: existingByTab.isFemale,
+        department: existingByTab.department,
+        position: existingByTab.position,
+        camp: existingByTab.camp,
+        shift: existingByTab.shift,
+        corpus: existingByTab.corpus,
+        room: existingByTab.room,
+        bed: existingByTab.bed,
+        floor: existingByTab.floor,
+        partnerName: existingByTab.partnerName,
+        shiftStart: existingByTab.shiftStart,
+        shiftEnd: existingByTab.shiftEnd,
+        status: existingByTab.status,
+        assignedBy: existingByTab.assignedBy,
+        phone: norm,
+      );
+      _phonesByTab[updated.tabNo] = norm;
+      _customWorkers[updated.tabNo] = updated;
+      _saveRegistered();
+      _savePin(updated.tabNo, pin);
+      _activateSession(updated);
+      return RegisterResult.ok;
+    }
+
+    final name = fullName.trim();
+    if (name.isEmpty) return RegisterResult.emptyName;
+
+    var nextNum = 3001 + _customWorkers.length;
+    while (findByTab('$nextNum') != null) {
+      nextNum++;
+    }
+    final assignedTab =
+        cleanTab.isNotEmpty && findByTab(cleanTab) == null ? cleanTab : '$nextNum';
+    final corpus = isFemale && camp == Camp.pioneer
+        ? 'П3'
+        : camp == Camp.camp2700
+            ? (shift == Shift.night ? 'Л2' : 'Л1')
+            : 'П2';
+    final floor = isFemale && camp == Camp.pioneer ? 2 : 1;
+    final room = isFemale && camp == Camp.pioneer
+        ? '204'
+        : shift == Shift.night
+            ? '108'
+            : '104';
+
+    final created = Worker(
+      tabNo: assignedTab,
+      fullName: name,
+      isFemale: isFemale,
+      department: camp == Camp.camp2700 ? 'Рудник' : 'ЗИФ',
+      position: 'Сотрудник вахты',
+      camp: camp,
+      shift: shift,
+      corpus: corpus,
+      room: room,
+      bed: 1,
+      floor: floor,
+      partnerName: '',
+      shiftStart: today,
+      shiftEnd: today.add(const Duration(days: 15)),
+      status: StayStatus.onSite,
+      assignedBy: Assignment.algorithm,
+      phone: norm,
+    );
+    _phonesByTab[created.tabNo] = norm;
+    _customWorkers[created.tabNo] = created;
+    _saveRegistered();
+    _savePin(created.tabNo, pin);
+    _activateSession(created);
+    return RegisterResult.ok;
+  }
+
+  void _activateSession(Worker w) {
     _demoPromotion?.cancel();
     user = w;
     _sessions.clear();
@@ -103,9 +302,8 @@ class WorkerStore extends ChangeNotifier {
     notices
       ..clear()
       ..addAll(_seedNotices(w));
-    unawaited(_prefs.setString(_kUser, tab));
+    unawaited(_prefs.setString(_kUser, w.tabNo));
     notifyListeners();
-    return LoginResult.ok;
   }
 
   static List<HomeNotice> _seedNotices(Worker w) => [

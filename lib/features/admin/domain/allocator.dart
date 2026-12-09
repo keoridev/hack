@@ -77,9 +77,28 @@ class CampModel {
     }
   }
 
-  String categoryOf(String position) => positionCategory[position] ?? 'Рабочий';
+  String categoryOf(String position) {
+    final known = positionCategory[position];
+    if (known != null) return known;
+    final l = position.toLowerCase();
+    if (l.contains('инженер') ||
+        l.contains('начальник') ||
+        l.contains('руковод') ||
+        l.contains('директор') ||
+        l.contains('главн') ||
+        l.contains('мастер') ||
+        l.contains('геолог') ||
+        l.contains('маркшейдер') ||
+        l.contains('технолог') ||
+        l.contains('механик') ||
+        l.contains('энергетик') ||
+        l.contains('специалист') ||
+        l.contains('эколог')) {
+      return 'ИТР';
+    }
+    return 'Рабочий';
+  }
 
-  /// Corpus by profile. Women of the Pioneer camp always go to П3 (rule 4 beats profile).
   String corpusFor(Person p) {
     if (p.female && p.camp == kPioneer) return 'П3';
     final r = rules[key(p.camp, p.dept, p.category, p.sex, p.shift)];
@@ -87,8 +106,17 @@ class CampModel {
     final l = _loose['${p.camp}|${p.dept}|${p.sex}|${p.shift}'];
     if (l != null) return l;
     if (p.camp == kCamp2700) return p.night ? 'Л2' : 'Л1';
-    if (p.isGuest) return 'П4';
-    if (_p3Depts.contains(p.dept)) return 'П3';
+    final dl = '${p.dept} ${p.position} ${p.category}'.toLowerCase();
+    if (p.isGuest || dl.contains('гост') || dl.contains('подряд')) return 'П4';
+    if (_p3Depts.contains(p.dept) ||
+        dl.contains('трансп') ||
+        dl.contains('хоз') ||
+        dl.contains('ахч') ||
+        dl.contains('безопасн') ||
+        dl.contains('охран') ||
+        dl.contains('мед')) {
+      return 'П3';
+    }
     return p.category == 'ИТР' ? 'П1' : 'П2';
   }
 }
@@ -441,7 +469,7 @@ class Allocator {
             : 'в корпусе $corpus';
     final String reason;
     if (otherShiftBeds > 0) {
-      reason = 'В $where нет свободных комнат для ${_shiftGen(p.shift)} смены: свободно ещё $otherShiftBeds '
+      reason = '${where[0].toUpperCase()}${where.substring(1)} нет свободных комнат для ${_shiftGen(p.shift)} смены: свободно ещё $otherShiftBeds '
           '${_beds(otherShiftBeds)}, но только там, где живёт ${_shiftWord(p.shift == 'Ночная' ? 'Дневная' : 'Ночная')} смена '
           '(${otherShiftRooms.take(3).join(', ')})${repairBeds > 0 ? '; ещё $repairBeds ${_beds(repairBeds)} на ремонте (${repairRooms.join(', ')})' : ''}';
     } else if (repairBeds > 0) {

@@ -99,12 +99,10 @@ class _SportAdminPageState extends State<SportAdminPage> {
                 ScaffoldMessenger.of(context)
                     .showSnackBar(const SnackBar(content: Text('Неотмеченные записаны как «не пришёл»')));
               })),
-          Row(children: [
-            Expanded(child: Kpi(label: 'Записаны', value: '${a.names.length}', note: 'мест ${s.capacityOf(cur)}')),
-            const SizedBox(width: 16),
-            Expanded(child: Kpi(label: 'Пришли', value: '$came', color: AA.norma)),
-            const SizedBox(width: 16),
-            Expanded(child: Kpi(label: 'Не пришли', value: '$absent', color: absent > 0 ? AA.avariya : null, note: '3 неявки — запись только за сутки')),
+          KpiRow(children: [
+            Kpi(label: 'Записаны', value: '${a.names.length}', note: 'мест ${s.capacityOf(cur)}'),
+            Kpi(label: 'Пришли', value: '$came', color: AA.norma, note: 'отмечено инструктором'),
+            Kpi(label: 'Не пришли', value: '$absent', color: absent > 0 ? AA.avariya : null, note: '3 неявки — запись только за сутки'),
           ]),
           const SizedBox(height: 20),
           SimpleTable(

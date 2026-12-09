@@ -78,25 +78,19 @@ class OverviewPage extends StatelessWidget {
             icon: Icons.upload_file_outlined, kind: BtnKind.primary, onPressed: () => context.go('/admin/import')),
       ],
       children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Kpi(label: 'Кроватей', value: '${all.total}', note: '${s.model.rooms.length} комнат в 2 лагерях')),
-          const SizedBox(width: 16),
-          Expanded(child: Kpi(label: 'Занято', value: '${all.busy}', note: 'из них гостей: ${s.guestsToday}')),
-          const SizedBox(width: 16),
-          Expanded(child: Kpi(label: 'Свободно', value: '${all.free}', color: AA.norma, note: 'можно заселять сегодня')),
-          const SizedBox(width: 16),
-          Expanded(child: Kpi(label: 'На ремонте', value: '${all.repair}', note: 'кроватей в закрытых комнатах')),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Kpi(
-              dark: true,
-              label: 'Без места в прогнозе',
-              value: '${shortage.length}',
-              color: shortage.isEmpty ? Colors.white : AA.yellow,
-              note: shortage.isEmpty
-                  ? 'на все загруженные пересменки'
-                  : 'первый раз ${dmy(shortage.first.$1)}',
-            ),
+        KpiRow(children: [
+          Kpi(label: 'Кроватей', value: '${all.total}', note: '${s.model.rooms.length} комнат в 2 лагерях'),
+          Kpi(label: 'Занято', value: '${all.busy}', note: 'из них гостей: ${s.guestsToday}'),
+          Kpi(label: 'Свободно', value: '${all.free}', color: AA.norma, note: 'можно заселять сегодня'),
+          Kpi(label: 'На ремонте', value: '${all.repair}', note: 'кроватей в закрытых комнатах'),
+          Kpi(
+            dark: true,
+            label: 'Без места в прогнозе',
+            value: '${shortage.length}',
+            color: shortage.isEmpty ? Colors.white : AA.yellow,
+            note: shortage.isEmpty
+                ? 'на все загруженные пересменки'
+                : 'первый раз ${dmy(shortage.first.$1)}',
           ),
         ]),
         const SizedBox(height: 16),

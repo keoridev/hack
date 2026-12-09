@@ -15,9 +15,11 @@ class ProfilePage extends StatelessWidget {
 
     return Scaffold(
       body: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             PageTitle(store.t('prof.title')),
             const SizedBox(height: 16),
             Panel(
@@ -57,6 +59,18 @@ class ProfilePage extends StatelessWidget {
                             color: c.textSecondary,
                           ),
                         ),
+                        if (w.formattedPhone.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              w.formattedPhone,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ),
                         Text(
                           '${w.position} · ${w.department}',
                           style: TextStyle(fontSize: 16, color: c.textMuted),
@@ -159,6 +173,7 @@ class ProfilePage extends StatelessWidget {
               ],
             ),
           ],
+          ),
         ),
       ),
     );

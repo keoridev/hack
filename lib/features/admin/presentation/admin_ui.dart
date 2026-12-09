@@ -204,7 +204,25 @@ class Panel extends StatelessWidget {
       );
 }
 
-/// Big number tile: label caps, number in tabular figures, note.
+class KpiRow extends StatelessWidget {
+  const KpiRow({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(width: 16),
+              Expanded(child: children[i]),
+            ],
+          ],
+        ),
+      );
+}
+
 class Kpi extends StatelessWidget {
   const Kpi({required this.label, required this.value, this.note, this.color, this.dark = false, super.key});
 
@@ -362,17 +380,28 @@ class Cell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(text,
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.35,
-                fontWeight: strong ? FontWeight.w500 : FontWeight.w400,
-                color: color ?? AA.black,
-                fontFeatures: number ? AA.tnum : null,
-              )),
-          if (sub != null) Text(sub!, style: const TextStyle(fontSize: 13, height: 1.35, color: AA.gray)),
+          Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.35,
+              fontWeight: strong ? FontWeight.w500 : FontWeight.w400,
+              color: color ?? AA.black,
+              fontFeatures: number ? AA.tnum : null,
+            ),
+          ),
+          if (sub != null)
+            Text(
+              sub!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, height: 1.35, color: AA.gray),
+            ),
         ],
       );
 }

@@ -8,6 +8,33 @@ enum Assignment { fixed, algorithm }
 
 enum SportKind { gym, football, volleyball }
 
+String normalizePhoneDigits(String raw) {
+  var d = raw.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 12 && d.startsWith('996')) {
+    d = d.substring(3);
+  } else if (d.length == 10 && d.startsWith('0')) {
+    d = d.substring(1);
+  }
+  if (d.length > 9) {
+    d = d.substring(d.length - 9);
+  }
+  return d;
+}
+
+String formatKgPhone(String raw) {
+  final d = normalizePhoneDigits(raw);
+  if (d.isEmpty) return '';
+  final p1 = d.substring(0, d.length.clamp(0, 3));
+  final p2 = d.length > 3 ? d.substring(3, d.length.clamp(3, 5)) : '';
+  final p3 = d.length > 5 ? d.substring(5, d.length.clamp(5, 7)) : '';
+  final p4 = d.length > 7 ? d.substring(7, d.length.clamp(7, 9)) : '';
+  final buf = StringBuffer('+996 ($p1)');
+  if (p2.isNotEmpty) buf.write(' $p2');
+  if (p3.isNotEmpty) buf.write('-$p3');
+  if (p4.isNotEmpty) buf.write('-$p4');
+  return buf.toString();
+}
+
 class Worker {
   const Worker({
     required this.tabNo,
@@ -26,7 +53,38 @@ class Worker {
     required this.shiftEnd,
     required this.status,
     required this.assignedBy,
+    this.phone = '',
   });
+
+  factory Worker.fromJson(Map<String, dynamic> j) => Worker(
+        tabNo: j['tabNo'] as String,
+        fullName: j['fullName'] as String,
+        isFemale: j['isFemale'] == true,
+        department: j['department'] as String? ?? 'Участок',
+        position: j['position'] as String? ?? 'Сотрудник',
+        camp: (j['camp'] as String?) == Camp.camp2700.name
+            ? Camp.camp2700
+            : Camp.pioneer,
+        shift: (j['shift'] as String?) == Shift.night.name
+            ? Shift.night
+            : Shift.day,
+        corpus: j['corpus'] as String? ?? 'П2',
+        room: j['room'] as String? ?? '104',
+        bed: (j['bed'] as num?)?.toInt() ?? 1,
+        floor: (j['floor'] as num?)?.toInt() ?? 1,
+        partnerName: j['partnerName'] as String? ?? '',
+        shiftStart: DateTime.parse(j['shiftStart'] as String),
+        shiftEnd: DateTime.parse(j['shiftEnd'] as String),
+        status: StayStatus.values.firstWhere(
+          (e) => e.name == j['status'],
+          orElse: () => StayStatus.onSite,
+        ),
+        assignedBy: Assignment.values.firstWhere(
+          (e) => e.name == j['assignedBy'],
+          orElse: () => Assignment.algorithm,
+        ),
+        phone: j['phone'] as String? ?? '',
+      );
 
   final String tabNo;
   final String fullName;
@@ -44,16 +102,61 @@ class Worker {
   final DateTime shiftEnd;
   final StayStatus status;
   final Assignment assignedBy;
+  final String phone;
+
+  Worker copyWith({String? phone}) => Worker(
+        tabNo: tabNo,
+        fullName: fullName,
+        isFemale: isFemale,
+        department: department,
+        position: position,
+        camp: camp,
+        shift: shift,
+        corpus: corpus,
+        room: room,
+        bed: bed,
+        floor: floor,
+        partnerName: partnerName,
+        shiftStart: shiftStart,
+        shiftEnd: shiftEnd,
+        status: status,
+        assignedBy: assignedBy,
+        phone: phone ?? this.phone,
+      );
+
+  Map<String, Object> toJson() => {
+        'tabNo': tabNo,
+        'fullName': fullName,
+        'isFemale': isFemale,
+        'department': department,
+        'position': position,
+        'camp': camp.name,
+        'shift': shift.name,
+        'corpus': corpus,
+        'room': room,
+        'bed': bed,
+        'floor': floor,
+        'partnerName': partnerName,
+        'shiftStart': shiftStart.toIso8601String(),
+        'shiftEnd': shiftEnd.toIso8601String(),
+        'status': status.name,
+        'assignedBy': assignedBy.name,
+        'phone': phone,
+      };
+
+  String get formattedPhone => formatKgPhone(phone);
 
   String get firstName {
-    final parts = fullName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts =
+        fullName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     return parts.length > 1 ? parts[1] : fullName;
   }
 
   String get initials {
-    final parts = fullName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final parts =
+        fullName.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
-    return parts.take(2).map((p) => p[0]).join();
+    return parts.take(2).map((p) => p[0].toUpperCase()).join();
   }
 
   int get rotationDays => shiftEnd.difference(shiftStart).inDays;

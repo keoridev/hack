@@ -7,7 +7,8 @@ import 'package:xml/xml.dart';
 Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
   final zip = ZipDecoder().decodeBytes(bytes);
   String? file(String path) {
-    final f = zip.findFile(path);
+    final normalized = path.startsWith('/') ? path.substring(1) : path;
+    final f = zip.findFile(normalized);
     return f == null ? null : utf8.decode(f.content as List<int>);
   }
 
@@ -21,36 +22,54 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
   final styles = doc('xl/styles.xml');
   final customDate = <int>{
     for (final nf in styles.findAllElements('numFmt'))
-      if (RegExp('[dmy]', caseSensitive: false).hasMatch(nf.getAttribute('formatCode') ?? '') &&
-          !(nf.getAttribute('formatCode') ?? '').contains('h'))
-        int.parse(nf.getAttribute('numFmtId')!),
-  };
-  final xfs = styles.findAllElements('cellXfs').firstOrNull?.findElements('xf').toList() ?? const [];
+      if (_isDateFormatCode(nf.getAttribute('formatCode') ?? ''))
+        int.tryParse(nf.getAttribute('numFmtId') ?? '') ?? -1,
+  }..remove(-1);
+
+  final xfs = styles
+          .findAllElements('cellXfs')
+          .firstOrNull
+          ?.findElements('xf')
+          .toList() ??
+      const [];
+
   bool isDateStyle(int s) {
-    if (s >= xfs.length) return false;
+    if (s < 0 || s >= xfs.length) return false;
     final id = int.tryParse(xfs[s].getAttribute('numFmtId') ?? '') ?? 0;
-    return (id >= 14 && id <= 22) || customDate.contains(id);
+    return (id >= 14 && id <= 17) || id == 22 || customDate.contains(id);
   }
 
   final rels = {
-    for (final r in doc('xl/_rels/workbook.xml.rels').findAllElements('Relationship'))
-      r.getAttribute('Id')!: r.getAttribute('Target')!,
+    for (final r
+        in doc('xl/_rels/workbook.xml.rels').findAllElements('Relationship'))
+      if (r.getAttribute('Id') != null && r.getAttribute('Target') != null)
+        r.getAttribute('Id')!: r.getAttribute('Target')!,
   };
+
   final out = <String, List<List<String>>>{};
+  var sheetIndex = 0;
   for (final sh in doc('xl/workbook.xml').findAllElements('sheet')) {
-    final rid = sh.attributes.firstWhere((a) => a.name.local == 'id').value;
-    var target = rels[rid] ?? '';
-    target = target.startsWith('/') ? target.substring(1) : 'xl/$target';
+    sheetIndex++;
+    final rid = sh.attributes
+        .where((a) => a.name.local == 'id')
+        .map((a) => a.value)
+        .firstOrNull;
+    var target = (rid == null ? null : rels[rid]) ??
+        'worksheets/sheet$sheetIndex.xml';
+    if (target.startsWith('/')) target = target.substring(1);
+    if (!target.startsWith('xl/')) target = 'xl/$target';
+
     final rows = <List<String>>[];
     for (final row in doc(target).findAllElements('row')) {
-      final rIdx = (int.tryParse(row.getAttribute('r') ?? '') ?? rows.length + 1) - 1;
+      final rIdx =
+          (int.tryParse(row.getAttribute('r') ?? '') ?? rows.length + 1) - 1;
       while (rows.length < rIdx) {
         rows.add([]);
       }
       final cells = <String>[];
       for (final c in row.findElements('c')) {
         final ref = c.getAttribute('r') ?? '';
-        final col = _colIndex(ref);
+        final col = ref.isEmpty ? cells.length : _colIndex(ref);
         while (cells.length < col) {
           cells.add('');
         }
@@ -59,7 +78,9 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
         String text;
         if (t == 's') {
           final idx = int.tryParse(v);
-          text = (idx != null && idx >= 0 && idx < shared.length) ? shared[idx] : v;
+          text = (idx != null && idx >= 0 && idx < shared.length)
+              ? shared[idx]
+              : v;
         } else if (t == 'inlineStr') {
           text = c.findAllElements('t').map((e) => e.innerText).join();
         } else if (t == 'str' || t == 'b' || t == 'e') {
@@ -69,7 +90,8 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
           final st = int.tryParse(c.getAttribute('s') ?? '') ?? 0;
           if (n != null && isDateStyle(st)) {
             final d = DateTime(1899, 12, 30).add(Duration(days: n.floor()));
-            text = '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+            text =
+                '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
           } else if (n != null && n == n.roundToDouble()) {
             text = '${n.toInt()}';
           } else {
@@ -80,9 +102,18 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
       }
       rows.add(cells);
     }
-    out[sh.getAttribute('name') ?? 'Лист'] = rows;
+    out[sh.getAttribute('name') ?? 'Лист$sheetIndex'] = rows;
   }
   return out;
+}
+
+bool _isDateFormatCode(String raw) {
+  final cleaned = raw
+      .replaceAll(RegExp(r'\[[^\]]*\]'), '')
+      .replaceAll(RegExp(r'"[^"]*"'), '')
+      .toLowerCase();
+  return cleaned.contains('d') &&
+      (cleaned.contains('m') || cleaned.contains('y'));
 }
 
 int _colIndex(String ref) {

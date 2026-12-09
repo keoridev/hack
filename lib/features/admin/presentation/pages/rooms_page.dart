@@ -18,17 +18,53 @@ class RoomsPage extends StatefulWidget {
 
 enum _Tab { plan, move }
 
+enum _RoomFilter { all, free, day, night, repair }
+
 class _RoomsPageState extends State<RoomsPage> {
   late String camp = widget.camp ?? kPioneer;
   late String? corpus = widget.corpus;
   _Tab tab = _Tab.plan;
+  _RoomFilter roomFilter = _RoomFilter.all;
+
+  @override
+  void didUpdateWidget(covariant RoomsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.camp != oldWidget.camp || widget.corpus != oldWidget.corpus) {
+      camp = widget.camp ?? kPioneer;
+      corpus = widget.corpus;
+      roomFilter = _RoomFilter.all;
+    }
+  }
+
+  bool _matchesFilter(AdminStore s, Room r) {
+    if (roomFilter == _RoomFilter.all) return true;
+    if (roomFilter == _RoomFilter.repair) return r.repair;
+    if (r.repair) return false;
+    final beds = s.model.bedsByRoom[r.id] ?? const <Bed>[];
+    final busy = beds.where((b) => s.stays.containsKey(b.id)).length;
+    if (roomFilter == _RoomFilter.free) return busy < beds.length;
+    final shift = beds
+        .map((b) => s.stays[b.id])
+        .whereType<Stay>()
+        .map((st) => s.people[st.personId])
+        .whereType<Person>()
+        .where((p) => !p.isGuest)
+        .firstOrNull
+        ?.shift;
+    if (roomFilter == _RoomFilter.day) return shift == 'Дневная';
+    if (roomFilter == _RoomFilter.night) return shift == 'Ночная';
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.admin;
     final corpora = s.corpora(camp);
     final cur = corpora.contains(corpus) ? corpus! : corpora.first;
-    final rooms = s.model.zone(camp, cur);
+    final allRooms = s.model.zone(camp, cur);
+    final rooms = tab == _Tab.plan
+        ? allRooms.where((r) => _matchesFilter(s, r)).toList()
+        : allRooms;
     final floors = {for (final r in rooms) r.floor}.toList()..sort();
     final c = s.count(camp: camp, corpus: cur);
 
@@ -45,26 +81,61 @@ class _RoomsPageState extends State<RoomsPage> {
         ),
       ],
       children: [
-        Row(children: [
-          Segments<String>(
-            values: const [kPioneer, kCamp2700],
-            value: camp,
-            label: (v) => v == kPioneer ? 'Пионерский лагерь' : 'Лагерь 2700',
-            onChanged: (v) => setState(() {
-              camp = v;
-              corpus = null;
-            }),
-          ),
-          const SizedBox(width: 16),
-          Segments<String>(values: corpora, value: cur, label: (v) => v, onChanged: (v) => setState(() => corpus = v)),
-          const Spacer(),
-          if (tab == _Tab.plan) const _Legend(),
-        ]),
-        const SizedBox(height: 32),
-        if (tab == _Tab.plan)
+        Wrap(
+          spacing: 16,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Segments<String>(
+              values: const [kPioneer, kCamp2700],
+              value: camp,
+              label: (v) => v == kPioneer ? 'Пионерский лагерь' : 'Лагерь 2700',
+              onChanged: (v) => setState(() {
+                camp = v;
+                corpus = null;
+                roomFilter = _RoomFilter.all;
+              }),
+            ),
+            Segments<String>(
+              values: corpora,
+              value: cur,
+              label: (v) => v,
+              onChanged: (v) => setState(() {
+                corpus = v;
+                roomFilter = _RoomFilter.all;
+              }),
+            ),
+            if (tab == _Tab.plan)
+              Segments<_RoomFilter>(
+                values: _RoomFilter.values,
+                value: roomFilter,
+                label: (v) => switch (v) {
+                  _RoomFilter.all => 'Все',
+                  _RoomFilter.free => 'Есть места',
+                  _RoomFilter.day => 'Дневная',
+                  _RoomFilter.night => 'Ночная',
+                  _RoomFilter.repair => 'Ремонт',
+                },
+                onChanged: (v) => setState(() => roomFilter = v),
+              ),
+          ],
+        ),
+        if (tab == _Tab.plan) ...[
+          const SizedBox(height: 16),
+          const Align(alignment: Alignment.centerRight, child: _Legend()),
+        ],
+        const SizedBox(height: 24),
+        if (tab == _Tab.plan && rooms.isEmpty)
+          const Panel(
+            child: Text(
+              'В этом корпусе нет комнат по выбранному фильтру.',
+              style: TextStyle(fontSize: 16, color: AA.gray),
+            ),
+          )
+        else if (tab == _Tab.plan)
           for (final f in floors) _Floor(rooms: rooms.where((r) => r.floor == f).toList(), floor: f)
         else
-          _MovePanel(rooms: rooms, onCamp: (cmp, crp) => setState(() {
+          _MovePanel(rooms: allRooms, onCamp: (cmp, crp) => setState(() {
                 camp = cmp;
                 corpus = crp;
               })),
@@ -100,13 +171,18 @@ class _MovePanelState extends State<_MovePanel> {
     final s = context.admin;
     final p = personId == null ? null : s.people[personId];
     final ql = q.toLowerCase();
-    final found = ql.length < 2
+    final a = s.allocatorNow();
+    final found = ql.isEmpty
         ? const <Person>[]
         : s.people.values
-            .where((x) => !x.isGuest && (x.id.contains(ql) || x.name.toLowerCase().contains(ql)))
+            .where((x) =>
+                !x.isGuest &&
+                (x.id.toLowerCase().contains(ql) ||
+                    x.name.toLowerCase().contains(ql) ||
+                    x.dept.toLowerCase().contains(ql) ||
+                    (a.bedOf[x.id]?.toLowerCase().contains(ql) ?? false)))
             .take(8)
             .toList();
-    final a = s.allocatorNow();
     final cur = p == null ? null : a.bedOf[p.id];
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -333,10 +409,19 @@ class _Floor extends StatelessWidget {
     final female = rooms.every((r) => r.female);
     final beds = [for (final r in rooms) ...?s.model.bedsByRoom[r.id]];
     final busy = beds.where((b) => s.stays.containsKey(b.id)).length;
-    final grid = Wrap(
-      spacing: 14,
-      runSpacing: 14,
-      children: [for (final r in rooms) RepaintBoundary(child: _RoomCard(room: r))],
+    final grid = LayoutBuilder(
+      builder: (context, box) {
+        final cols = (box.maxWidth / 240).floor().clamp(2, 6);
+        final cardW = (box.maxWidth - 14 * (cols - 1)) / cols;
+        return Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: [
+            for (final r in rooms)
+              RepaintBoundary(child: _RoomCard(room: r, width: cardW)),
+          ],
+        );
+      },
     );
     final head = Row(children: [
       if (female) ...[const Icon(Icons.woman_outlined, color: AA.orange, size: 22), const SizedBox(width: 6)],
@@ -378,9 +463,10 @@ class _Floor extends StatelessWidget {
 }
 
 class _RoomCard extends StatelessWidget {
-  const _RoomCard({required this.room});
+  const _RoomCard({required this.room, required this.width});
 
   final Room room;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -389,7 +475,7 @@ class _RoomCard extends StatelessWidget {
     final shift = beds.map((b) => s.stays[b.id]).whereType<Stay>().map((st) => s.people[st.personId]).whereType<Person>()
         .where((p) => !p.isGuest).firstOrNull?.shift;
     return SizedBox(
-      width: 236,
+      width: width,
       child: Material(
         color: room.repair ? AA.gray100 : Colors.white,
         borderRadius: BorderRadius.circular(18),

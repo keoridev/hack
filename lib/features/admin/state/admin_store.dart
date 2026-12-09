@@ -84,17 +84,17 @@ class AdminStore extends ChangeNotifier {
   final Map<String, AttendanceSlot> attendance = {};
 
   Map<String, Person>? _peopleCache;
+  int version = 0;
 
-  /// Directory + newcomers. Cached: the room plan reads it for every bed.
   Map<String, Person> get people => _peopleCache ??= {...model.people, ...extra};
 
-  final Map<String, RotationList> _lists = {}; // parsed once, reused by the forecast
+  final Map<String, RotationList> _lists = {};
   List<Violation>? _violations;
 
-  /// Hard-rule check of the current occupancy (rules 1–6).
   List<Violation> get violations => _violations ??= Allocator(model, stays, extra: extra).audit();
 
   void _changed() {
+    version++;
     _peopleCache = null;
     _violations = null;
     notifyListeners();
@@ -301,21 +301,37 @@ class AdminStore extends ChangeNotifier {
     recomputeForecast();
   }
 
-  /// Exception: put the person into another corpus (profile rule broken on purpose).
   String? placeByException(NoPlace n, String corpus, String reason) {
     final d = draft;
     if (d == null) return null;
     final a = Allocator(model, d.stays, extra: {..._draftExtra, ...d.newPeople});
     final cands = a.candidates(n.person, corpus);
     if (cands.isEmpty) return 'В $corpus нет подходящей кровати';
+    cands.sort((b1, b2) {
+      final occ1 = a.busyIn(b1.roomId) > 0 ? 1 : 0;
+      final occ2 = a.busyIn(b2.roomId) > 0 ? 1 : 0;
+      if (occ1 != occ2) return occ2.compareTo(occ1);
+      final free1 = b1.fixedTab == null ? 1 : 0;
+      final free2 = b2.fixedTab == null ? 1 : 0;
+      return free2.compareTo(free1);
+    });
     final bed = cands.first;
     final why = [
       'Исключение коменданта: $corpus вместо ${n.corpus}',
       'Причина: $reason',
       'Правила 1, 2, 4, 5 соблюдены, нарушен только профиль корпуса',
     ];
-    d.stays[bed.id] = Stay(bedId: bed.id, personId: n.person.id, from: d.date,
-        to: d.date.add(const Duration(days: 15)), source: StaySource.manual, why: why);
+    a.put(Stay(
+      bedId: bed.id,
+      personId: n.person.id,
+      from: d.date,
+      to: d.date.add(const Duration(days: 15)),
+      source: StaySource.manual,
+      why: why,
+    ));
+    d.stays
+      ..clear()
+      ..addAll(a.stays);
     d.noPlace.remove(n);
     d.placed.add(Placement(person: n.person, bedId: bed.id, why: why));
     log.add(LogEntry(DateTime.now(), kAdminUser, '${n.person.name} (${n.person.id}) заселён по исключению в ${bed.id}', reason: reason));
