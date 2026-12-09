@@ -63,7 +63,7 @@ void main() {
     final fake = _FakeSupabase();
     final url = await fake.start();
     addTearDown(() => fake.server.close(force: true));
-    final b = SupabaseBackend(url: '$url/', key: 'anon-key');
+    final b = SupabaseBackend(url: '$url/', key: 'sb_publishable_x');
 
     expect(await b.ping(), isTrue);
     final r = await b.create(
@@ -91,7 +91,7 @@ void main() {
     final back = (await b.list(tab: '1116')).single;
     expect(back.status, ReportStatus.inWork);
     expect(back.answer, 'Мастер придёт');
-    expect(fake.seenAuth.toSet(), {'anon-key|Bearer anon-key'});
+    expect(fake.seenAuth.toSet(), {'sb_publishable_x|null'});
   });
 
   test('store in cloud mode: send, poll, toast for a report from another phone', () async {
