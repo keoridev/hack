@@ -3,6 +3,7 @@ import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -116,6 +117,44 @@ class _ImportPageState extends State<ImportPage> {
       final bytes = await f.readAsBytes();
       if (!mounted) return;
       s.importBytes(bytes, f.name);
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        error = null;
+        fileTab = _FileTab.arrivals;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        error = 'Файл не читается как Excel (.xlsx): $e';
+      });
+    }
+  }
+
+  Future<void> _importDropped(AdminStore s, List<DropItem> files) async {
+    if (_isBusy || files.isEmpty) return;
+    final item = files
+            .where((f) => f.name.toLowerCase().endsWith('.xlsx'))
+            .firstOrNull ??
+        files.first;
+    if (!item.name.toLowerCase().endsWith('.xlsx')) {
+      setState(() {
+        error = 'Поддерживаются только файлы Excel (.xlsx). Вы перетащили: ${item.name}';
+      });
+      return;
+    }
+    setState(() {
+      _loadingStage = 'Читаем и проверяем листы «Заезд» и «Выезд»…';
+      _loadingFile = item.name;
+      error = null;
+    });
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      final bytes = await item.readAsBytes();
+      if (!mounted) return;
+      s.importBytes(bytes, item.name);
       setState(() {
         _loadingStage = null;
         _loadingFile = null;
@@ -256,6 +295,7 @@ class _ImportPageState extends State<ImportPage> {
           _Upload(
             busy: _isBusy,
             onPick: () => _pick(s),
+            onDropFiles: (files) => _importDropped(s, files),
             onDemoTap: (f) => _importDemo(s, f),
           ),
         if (list != null && draft == null) ...[
@@ -481,16 +521,26 @@ class _LoaderBanner extends StatelessWidget {
   }
 }
 
-class _Upload extends StatelessWidget {
+class _Upload extends StatefulWidget {
   const _Upload({
     required this.busy,
     required this.onPick,
+    required this.onDropFiles,
     required this.onDemoTap,
   });
 
   final bool busy;
   final VoidCallback onPick;
+  final ValueChanged<List<DropItem>> onDropFiles;
   final ValueChanged<String> onDemoTap;
+
+  @override
+  State<_Upload> createState() => _UploadState();
+}
+
+class _UploadState extends State<_Upload> {
+  bool _draggingExternal = false;
+  bool _draggingInternal = false;
 
   @override
   Widget build(BuildContext context) {
@@ -499,42 +549,82 @@ class _Upload extends StatelessWidget {
 
     final dropZone = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Rule('Загрузка файла'),
-      Container(
-        height: 460,
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        decoration: BoxDecoration(
-          color: AA.gray100,
-          borderRadius: BorderRadius.circular(AA.rCard),
-          border: Border.all(color: AA.gray300, width: 1.2),
+      DropTarget(
+        enable: !widget.busy,
+        onDragEntered: (_) => setState(() => _draggingExternal = true),
+        onDragExited: (_) => setState(() => _draggingExternal = false),
+        onDragDone: (detail) {
+          setState(() => _draggingExternal = false);
+          widget.onDropFiles(detail.files);
+        },
+        child: DragTarget<String>(
+          onWillAcceptWithDetails: (_) => !widget.busy,
+          onMove: (_) {
+            if (!_draggingInternal) setState(() => _draggingInternal = true);
+          },
+          onLeave: (_) => setState(() => _draggingInternal = false),
+          onAcceptWithDetails: (details) {
+            setState(() => _draggingInternal = false);
+            widget.onDemoTap(details.data);
+          },
+          builder: (context, candidate, _) {
+            final active =
+                _draggingExternal || _draggingInternal || candidate.isNotEmpty;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              height: 460,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              decoration: BoxDecoration(
+                color: active ? const Color(0xFFFFF8E6) : AA.gray100,
+                borderRadius: BorderRadius.circular(AA.rCard),
+                border: Border.all(
+                  color: active ? AA.orange : AA.gray300,
+                  width: active ? 2.2 : 1.2,
+                ),
+              ),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(
+                  active
+                      ? Icons.file_download_outlined
+                      : Icons.upload_file_outlined,
+                  size: 48,
+                  color: active ? AA.orange : AA.darkGray,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  active
+                      ? 'Отпустите файл Excel сюда'
+                      : 'Перетащите файл Excel сюда',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w400,
+                    color: active ? AA.orange : AA.black,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Excel .xlsx · листы «Заезд» и «Выезд» · порядок колонок любой',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, color: AA.gray),
+                ),
+                const SizedBox(height: 24),
+                Btn(
+                  widget.busy ? 'Загрузка…' : 'Выбрать файл Excel',
+                  icon: Icons.folder_open_outlined,
+                  kind: BtnKind.primary,
+                  onPressed: widget.busy ? null : widget.onPick,
+                ),
+              ]),
+            );
+          },
         ),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.upload_file_outlined, size: 48, color: AA.darkGray),
-          const SizedBox(height: 16),
-          const Text(
-            'Список на вахту из отдела кадров',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w400),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Excel .xlsx · листы «Заезд» и «Выезд» · порядок колонок любой',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, color: AA.gray),
-          ),
-          const SizedBox(height: 24),
-          Btn(
-            busy ? 'Загрузка…' : 'Выбрать файл Excel',
-            icon: Icons.folder_open_outlined,
-            kind: BtnKind.primary,
-            onPressed: busy ? null : onPick,
-          ),
-        ]),
       ),
     ]);
 
     final demoList = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Rule('Списки кейса · что внутри каждого файла'),
+      const Rule('Списки кейса · клик или перетаскивание'),
       Container(
         constraints: const BoxConstraints(maxHeight: 460),
         decoration: BoxDecoration(border: Border.all(color: AA.gray200), borderRadius: BorderRadius.circular(AA.rCard)),
@@ -545,7 +635,7 @@ class _Upload extends StatelessWidget {
               fileName: f,
               applied: _isApplied(s, f),
               forecast: byFile[f],
-              onTap: busy ? () {} : () => onDemoTap(f),
+              onTap: widget.busy ? () {} : () => widget.onDemoTap(f),
             ),
         ]),
       ),
@@ -607,7 +697,7 @@ class _FileRow extends StatelessWidget {
             : 'Заезд $incoming · выезд ${res.departed.length} · на свою ${res.returned.length} · алгоритмом ${res.placed.length}';
     final shortage = res?.noPlace ?? const <NoPlace>[];
 
-    return InkWell(
+    final row = InkWell(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
@@ -641,6 +731,35 @@ class _FileRow extends StatelessWidget {
           const Icon(Icons.chevron_right, size: 20, color: AA.gray),
         ]),
       ),
+    );
+
+    return Draggable<String>(
+      data: fileName,
+      feedback: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AA.orange, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.description_outlined, size: 20, color: AA.orange),
+              const SizedBox(width: 10),
+              Text(
+                fileName,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AA.black),
+              ),
+            ],
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.45, child: row),
+      child: row,
     );
   }
 }
