@@ -585,7 +585,7 @@ class _ArchitectureRoadmapView extends StatelessWidget {
             ],
             [
               Cell('Platform & ERP Adapters', strong: true),
-              Cell('Конфигурация правил под разные предприятия, 1С/SAP, мульти-объектность'),
+              Cell('Конфигурация правил под новые корпуса и участки рудника, интеграция с 1С и HR'),
               Align(alignment: Alignment.centerLeft, child: Tag('Этап 4', color: AA.gray)),
             ],
           ],
@@ -615,9 +615,9 @@ class _ArchitectureRoadmapView extends StatelessWidget {
               Align(alignment: Alignment.centerLeft, child: Tag('План')),
             ],
             [
-              Cell('4. Platform', strong: true),
+              Cell('4. Scaling', strong: true),
               Cell('6–12 мес.'),
-              Cell('Внедрение на втором предприятии без форка исходного кода'),
+              Cell('Подключение новых корпусов, подрядчиков и служб «Альянс Алтын» без доработки ядра'),
               Align(alignment: Alignment.centerLeft, child: Tag('План')),
             ],
             [
@@ -629,18 +629,19 @@ class _ArchitectureRoadmapView extends StatelessWidget {
           ],
         ),
         SizedBox(height: 36),
-        Rule('Тиражирование за пределы горнодобывающей отрасли'),
+        Rule('Контур масштабирования «Альянс Алтын»'),
         Panel(
           child: Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
-              Tag('Горнодобыча (пилот: Джеруй)', color: AA.norma, filled: true),
-              Tag('Нефтегаз', color: AA.darkGray),
-              Tag('Крупное строительство', color: AA.darkGray),
-              Tag('Энергетика', color: AA.darkGray),
-              Tag('Вахтовые общежития', color: AA.darkGray),
-              Tag('Временные городки', color: AA.darkGray),
+              Tag('Пионерский лагерь', color: AA.norma, filled: true),
+              Tag('Лагерь 2700', color: AA.norma, filled: true),
+              Tag('Новые корпуса и участки Джеруя', color: AA.darkGray),
+              Tag('Подрядные организации', color: AA.darkGray),
+              Tag('Транспорт и доставка вахт', color: AA.darkGray),
+              Tag('Столовая и хозслужба', color: AA.darkGray),
+              Tag('Интеграция с 1С / HR', color: AA.darkGray),
             ],
           ),
         ),
