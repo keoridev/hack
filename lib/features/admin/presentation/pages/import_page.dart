@@ -44,6 +44,9 @@ class _ImportPageState extends State<ImportPage> {
 
   bool get _isBusy => _loadingStage != null;
 
+  // After allocation the file check folds away under the draft.
+  bool showFile = false;
+
   @override
   void dispose() {
     _fileSearch.dispose();
@@ -167,6 +170,8 @@ class _ImportPageState extends State<ImportPage> {
     setState(() {
       _loadingStage = null;
       _loadingFile = null;
+      showFile = false;
+      tab = (s.draft?.noPlace.isNotEmpty ?? false) ? _Tab.none : _Tab.placed;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = _draftKey.currentContext;
@@ -253,7 +258,7 @@ class _ImportPageState extends State<ImportPage> {
             onPick: () => _pick(s),
             onDemoTap: (f) => _importDemo(s, f),
           ),
-        if (list != null) ...[
+        if (list != null && draft == null) ...[
           _Quality(list: list, draft: draft),
           const SizedBox(height: 36),
           _UploadedRowsSection(
@@ -275,8 +280,9 @@ class _ImportPageState extends State<ImportPage> {
             onReset: _resetFileFilters,
           ),
         ],
-        if (draft != null) ...[
-          SizedBox(key: _draftKey, height: 40),
+        if (list != null && draft != null) ...[
+          const _Steps(step: 2),
+          SizedBox(key: _draftKey, height: 24),
           Rule('Черновик расселения ${dmy(draft.date)}'),
           _DraftSummary(draft: draft),
           const SizedBox(height: 20),
@@ -380,6 +386,31 @@ class _ImportPageState extends State<ImportPage> {
                 ),
               ],
           },
+          const SizedBox(height: 40),
+          _FileBar(list: list, open: showFile, onToggle: () => setState(() => showFile = !showFile)),
+          if (showFile) ...[
+            const SizedBox(height: 24),
+            _Quality(list: list, draft: draft, showSteps: false),
+            const SizedBox(height: 36),
+            _UploadedRowsSection(
+              list: list,
+              draft: draft,
+              tab: fileTab,
+              query: fileQuery,
+              camp: fileCamp,
+              shift: fileShift,
+              sex: fileSex,
+              searchController: _fileSearch,
+              matchesRow: _matchesRow,
+              matchesIssue: _matchesIssue,
+              onTabChanged: (t) => setState(() => fileTab = t),
+              onQueryChanged: (q) => setState(() => fileQuery = q),
+              onCampChanged: (c) => setState(() => fileCamp = c),
+              onShiftChanged: (sh) => setState(() => fileShift = sh),
+              onSexChanged: (x) => setState(() => fileSex = x),
+              onReset: _resetFileFilters,
+            ),
+          ],
         ],
       ],
     );
@@ -631,10 +662,11 @@ int _men(Iterable<RotationRow> rows) => rows.where((r) => r.sex == 'М').length;
 int _women(Iterable<RotationRow> rows) => rows.where((r) => r.sex == 'Ж').length;
 
 class _Quality extends StatelessWidget {
-  const _Quality({required this.list, required this.draft});
+  const _Quality({required this.list, required this.draft, this.showSteps = true});
 
   final RotationList list;
   final AllocationResult? draft;
+  final bool showSteps;
 
   @override
   Widget build(BuildContext context) {
@@ -656,8 +688,10 @@ class _Quality extends StatelessWidget {
         const <NoPlace>[];
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _Steps(step: draft == null ? 1 : 2),
-      const SizedBox(height: 20),
+      if (showSteps) ...[
+        _Steps(step: draft == null ? 1 : 2),
+        const SizedBox(height: 20),
+      ],
       Panel(
         color: Colors.white,
         border: ok ? AA.norma : AA.avariya,
@@ -675,7 +709,7 @@ class _Quality extends StatelessWidget {
                 ok
                     ? (draft == null
                         ? 'Нажмите «Запустить расселение» справа вверху. Это только черновик, ничего не сохранится, пока вы не подтвердите.'
-                        : 'Расселение посчитано ниже. Проверьте его и подтвердите справа вверху.')
+                        : 'Расселение посчитано выше. Проверьте его и подтвердите справа вверху.')
                     : 'Исправьте строки из списка ниже в Excel и загрузите файл заново.',
                 style: const TextStyle(fontSize: 16, height: 1.45, color: AA.darkGray),
               ),
@@ -891,6 +925,40 @@ class _Steps extends StatelessWidget {
         ),
       ],
     ]);
+  }
+}
+
+class _FileBar extends StatelessWidget {
+  const _FileBar({required this.list, required this.open, required this.onToggle});
+
+  final RotationList list;
+  final bool open;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final blocks = list.issues.where((i) => i.level == IssueLevel.block).length;
+    return InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(AA.rCard),
+      child: Panel(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+        child: Row(children: [
+          Icon(blocks == 0 ? Icons.check_circle : Icons.cancel, color: blocks == 0 ? AA.norma : AA.avariya),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              '${list.fileName}: ${blocks == 0 ? 'прочитан без ошибок' : '$blocks ошибок'} · '
+              'заезд ${list.arrivals.length} · выезд ${list.departures.length} · новых ${list.newcomers}',
+              style: const TextStyle(fontSize: 16),
+            ),
+          ),
+          Text(open ? 'Скрыть проверку файла' : 'Показать проверку файла',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          Icon(open ? Icons.expand_less : Icons.expand_more, color: AA.darkGray),
+        ]),
+      ),
+    );
   }
 }
 
