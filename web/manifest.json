@@ -1,11 +1,11 @@
 {
-    "name": "app_base",
-    "short_name": "app_base",
+    "name": "Жайлоо",
+    "short_name": "Жайлоо",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Жайлоо — приложение вахтовика",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

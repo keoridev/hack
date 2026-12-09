@@ -1,53 +1,51 @@
 import 'package:app_base/core/router/app_routes.dart';
-import 'package:app_base/core/router/app_shell.dart';
-import 'package:app_base/features/camp/presentation/pages/camp_dashboard_page.dart';
-import 'package:app_base/features/gym/presentation/pages/gym_page.dart';
-import 'package:app_base/features/settings/presentation/pages/settings_page.dart';
+import 'package:app_base/core/theme/app_colors.dart';
+import 'package:app_base/features/worker/presentation/pages/bookings_page.dart';
+import 'package:app_base/features/worker/presentation/pages/home_page.dart';
+import 'package:app_base/features/worker/presentation/pages/login_page.dart';
+import 'package:app_base/features/worker/presentation/pages/profile_page.dart';
+import 'package:app_base/features/worker/presentation/pages/sport_page.dart';
+import 'package:app_base/features/worker/presentation/worker_shell.dart';
+import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 abstract final class AppRouter {
-  static final GlobalKey<NavigatorState> _rootNavigatorKey =
-      GlobalKey<NavigatorState>(debugLabel: 'root');
-
-  static final GoRouter router = GoRouter(
-    navigatorKey: _rootNavigatorKey,
-    initialLocation: AppRoutes.camp,
-    redirect: (context, state) {
-      return null;
-    },
-    routes: [
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) {
-          return AppShell(navigationShell: navigationShell);
+  static GoRouter create(WorkerStore store) => GoRouter(
+        initialLocation: AppRoutes.home,
+        refreshListenable: store,
+        redirect: (context, state) {
+          final loggedIn = store.user != null;
+          final atLogin = state.matchedLocation == AppRoutes.login;
+          if (!loggedIn) return atLogin ? null : AppRoutes.login;
+          if (atLogin) return AppRoutes.home;
+          return null;
         },
-        branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.camp,
-                builder: (context, state) => const CampDashboardPage(),
-              ),
-            ],
+        routes: [
+          GoRoute(
+            path: AppRoutes.login,
+            builder: (context, state) => ColoredBox(
+              color: context.colors.background,
+              child: const LoginPage(),
+            ),
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.gym,
-                builder: (context, state) => const GymPage(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.settings,
-                builder: (context, state) => const SettingsPage(),
-              ),
+          StatefulShellRoute.indexedStack(
+            builder: (context, state, shell) => WorkerShell(navigationShell: shell),
+            branches: [
+              StatefulShellBranch(routes: [
+                GoRoute(path: AppRoutes.home, builder: (_, _) => const HomePage()),
+              ]),
+              StatefulShellBranch(routes: [
+                GoRoute(path: AppRoutes.sport, builder: (_, _) => const SportPage()),
+              ]),
+              StatefulShellBranch(routes: [
+                GoRoute(path: AppRoutes.bookings, builder: (_, _) => const BookingsPage()),
+              ]),
+              StatefulShellBranch(routes: [
+                GoRoute(path: AppRoutes.profile, builder: (_, _) => const ProfilePage()),
+              ]),
             ],
           ),
         ],
-      ),
-    ],
-  );
+      );
 }

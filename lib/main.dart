@@ -1,9 +1,10 @@
 import 'package:app_base/app.dart';
-import 'package:app_base/core/di/injection.dart';
+import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await configureDependencies();
-  runApp(const App());
+  final prefs = await SharedPreferences.getInstance();
+  runApp(App(store: WorkerStore(prefs)));
 }
