@@ -5,7 +5,6 @@ import 'package:app_base/features/reports/data/relay_server.dart' show kRelayPor
 import 'package:app_base/features/reports/data/reports_backend.dart';
 import 'package:app_base/features/reports/domain/report.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -104,14 +103,14 @@ class ReportsStore extends ChangeNotifier {
       try {
         for (var i = 0; i < 60; i++) {
           try {
-            final res = await http.get(Uri.parse(backend.mediaUrl(id, file))).timeout(const Duration(seconds: 20));
+            final res = await reportsHttp.get(Uri.parse(backend.mediaUrl(id, file))).timeout(const Duration(seconds: 20));
             if (res.statusCode == 200 && res.bodyBytes.length > 44) {
               _media[key] = res.bodyBytes;
               notifyListeners();
               return res.bodyBytes;
             }
           } catch (_) {}
-          await Future<void>.delayed(const Duration(seconds: 1));
+          await Future<void>.delayed(const Duration(milliseconds: 600));
         }
         return null;
       } finally {

@@ -58,6 +58,9 @@ const _timeout = Duration(seconds: 6);
 /// is most of the difference between 1.5 s and 0.2 s per request to the cloud.
 final _http = http.Client();
 
+/// The same keep-alive client for media downloads.
+http.Client get reportsHttp => _http;
+
 Map<String, dynamic> _obj(String body) => jsonDecode(body) as Map<String, dynamic>;
 
 /// The laptop relay (lib/features/reports/data/relay_server.dart).

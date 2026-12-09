@@ -149,52 +149,55 @@ class _ReportCardState extends State<_ReportCard> {
   }
 
   bool _prepared = false;
+  Future<void>? _preparing;
+  bool _busy = false;
+
+  AudioPlayer get _p => _player ??= AudioPlayer()
+    ..onPlayerComplete.listen((_) {
+      if (mounted) setState(() => playing = false);
+    });
 
   /// Loads the voice into the player as soon as its bytes are here, so the tap only
-  /// has to press play (Windows takes a moment to open a file the first time).
-  Future<void> _prepare(Uint8List bytes) async {
-    if (_prepared) return;
-    _prepared = true;
-    final p = _player ??= AudioPlayer()..onPlayerComplete.listen((_) => mounted ? setState(() => playing = false) : null);
-    try {
-      await p.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
-    } catch (_) {
-      _prepared = false;
-    }
-  }
+  /// has to press play.
+  Future<void> _prepare(Uint8List bytes) => _preparing ??= () async {
+        try {
+          await _p.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
+          _prepared = true;
+        } catch (_) {
+          _prepared = false;
+        }
+      }();
 
+  /// One tap = one playback. Taps while it is starting are ignored; a tap while it
+  /// plays stops it. Never two sounds at once.
   Future<void> _play(ReportsStore store, String id) async {
-    final p = _player ??= AudioPlayer()..onPlayerComplete.listen((_) => mounted ? setState(() => playing = false) : null);
+    if (_busy) return;
     if (playing) {
-      await p.stop();
-      setState(() => playing = false);
+      await _p.stop();
+      if (mounted) setState(() => playing = false);
       return;
     }
+    _busy = true;
     setState(() {
       playing = true;
       playError = null;
     });
     try {
       final bytes = store.cachedMedia(id, 'a.wav') ?? await store.loadMedia(id, 'a.wav');
-      if (bytes == null) throw Exception('голосовое ещё не загрузилось');
-      if (_prepared) {
-        await p.seek(Duration.zero);
-        await p.resume();
-      } else {
-        await p.play(BytesSource(bytes, mimeType: 'audio/wav'));
-        _prepared = true;
-      }
+      if (bytes == null) throw Exception('голосовое ещё не загрузилось с телефона');
+      await _prepare(bytes);
+      if (!_prepared) throw Exception('плеер не открыл файл');
+      await _p.seek(Duration.zero);
+      await _p.resume();
     } catch (e) {
-      try {
-        await p.play(UrlSource(store.mediaUrl(id, 'a.wav'), mimeType: 'audio/wav'));
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            playing = false;
-            playError = 'Не удалось воспроизвести ($e). Файл: ${store.mediaUrl(id, 'a.wav')}';
-          });
-        }
+      if (mounted) {
+        setState(() {
+          playing = false;
+          playError = 'Не удалось воспроизвести: $e';
+        });
       }
+    } finally {
+      _busy = false;
     }
   }
 
@@ -203,7 +206,7 @@ class _ReportCardState extends State<_ReportCard> {
     final x = widget.report;
     final store = context.reports;
     final voice = x.hasAudio ? store.cachedMedia(x.id, 'a.wav') : null;
-    if (voice != null && !_prepared) unawaited(_prepare(voice));
+    if (voice != null && _preparing == null) unawaited(_prepare(voice));
     final isNew = x.status == ReportStatus.sent;
     final ago = DateTime.now().difference(x.createdAt);
     final when = ago.inMinutes < 1 ? 'только что' : (ago.inHours < 1 ? '${ago.inMinutes} мин назад' : hm(x.createdAt));
