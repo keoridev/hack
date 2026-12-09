@@ -21,6 +21,7 @@ const kAdminNav = [
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
   AdminNav('/admin/access', 'Доступ и ПИН', Icons.key_outlined),
   AdminNav('/admin/sport', 'Спорт', Icons.fitness_center_outlined),
+  AdminNav('/admin/scale', 'Масштабируемость', Icons.hub_outlined),
   AdminNav('/admin/rules', 'Правила', Icons.rule_outlined),
   AdminNav('/admin/log', 'Журнал', Icons.history_outlined),
 ];
