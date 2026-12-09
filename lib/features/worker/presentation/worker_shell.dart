@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_base/core/theme/app_colors.dart';
+import 'package:app_base/features/reports/state/reports_store.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -60,6 +61,7 @@ class _WorkerShellState extends State<WorkerShell> {
   Widget build(BuildContext context) {
     final store = context.store;
     if (store.user == null) return const Scaffold(body: SizedBox.shrink());
+    ReportsScope.read(context).startPolling(tab: store.user!.tabNo);
     final c = context.colors;
     final shell = widget.navigationShell;
     return ColoredBox(

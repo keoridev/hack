@@ -10,6 +10,7 @@ import 'package:app_base/features/admin/presentation/pages/rules_log_pages.dart'
 import 'package:app_base/features/admin/presentation/pages/scalability_page.dart';
 import 'package:app_base/features/admin/presentation/pages/sport_admin_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
+import 'package:app_base/features/reports/presentation/admin_reports_page.dart';
 import 'package:app_base/features/worker/presentation/pages/bookings_page.dart';
 import 'package:app_base/features/worker/presentation/pages/home_page.dart';
 import 'package:app_base/features/worker/presentation/pages/login_page.dart';
@@ -44,10 +45,14 @@ abstract final class AppRouter {
           ShellRoute(
             builder: (context, state, child) {
               admin.ensureLoaded();
-              return AdminShell(store: admin, location: state.matchedLocation, child: child);
+              return ReportsListener(
+                onOpen: () => context.go('/admin/reports'),
+                child: AdminShell(store: admin, location: state.matchedLocation, child: child),
+              );
             },
             routes: [
               GoRoute(path: '/admin', pageBuilder: (_, _) => const NoTransitionPage(child: OverviewPage())),
+              GoRoute(path: '/admin/reports', pageBuilder: (_, _) => const NoTransitionPage(child: AdminReportsPage())),
               GoRoute(path: '/admin/import', pageBuilder: (_, _) => const NoTransitionPage(child: ImportPage())),
               GoRoute(
                 path: '/admin/rooms',

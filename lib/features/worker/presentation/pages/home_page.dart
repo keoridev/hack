@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/core/widgets/aa_logo.dart';
+import 'package:app_base/features/reports/presentation/report_page.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
 import 'package:app_base/features/worker/presentation/pages/sport_page.dart';
@@ -86,6 +87,8 @@ class HomePage extends StatelessWidget {
               const SizedBox(height: kGap),
             ],
             RoomPass(worker: w),
+            const SizedBox(height: 12),
+            const MyReports(),
             const SizedBox(height: kGap),
             Panel(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),

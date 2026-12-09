@@ -3,6 +3,7 @@ import 'package:app_base/core/theme/app_theme.dart';
 import 'package:app_base/core/widgets/aa_logo.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
+import 'package:app_base/features/reports/state/reports_store.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -16,6 +17,7 @@ class AdminNav {
 
 const kAdminNav = [
   AdminNav('/admin', 'Обзор', Icons.space_dashboard_outlined),
+  AdminNav('/admin/reports', 'Заявки', Icons.build_outlined),
   AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
@@ -184,6 +186,13 @@ class _NavItem extends StatelessWidget {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, color: active ? Colors.white : AA.black),
                 ),
               ),
+              if (item.path == '/admin/reports' && context.reports.newCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                  decoration: BoxDecoration(color: AA.avariya, borderRadius: BorderRadius.circular(99)),
+                  child: Text('${context.reports.newCount}',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),
+                ),
             ]),
           ),
         ),
