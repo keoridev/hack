@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
@@ -37,11 +35,10 @@ class AttendanceSlot {
   final Map<String, bool?> marks = {};
 }
 
-/// All admin state in memory: camp, current occupancy, imports, draft, log.
 class AdminStore extends ChangeNotifier {
   late CampModel model;
   Map<String, Stay> stays = {};
-  final Map<String, Person> extra = {}; // newcomers placed by the algorithm
+  final Map<String, Person> extra = {};
   final List<GuestBooking> guests = [];
   final List<LogEntry> log = [];
   final Map<String, Uint8List> _demoFiles = {};
@@ -54,7 +51,6 @@ class AdminStore extends ChangeNotifier {
   AllocationResult? draft;
   List<ForecastRow> forecast = [];
 
-  // Sport
   late List<SportSlotTemplate> schedule;
   final Map<String, int> capacityOverride = {};
   final Map<String, AttendanceSlot> attendance = {};
@@ -63,7 +59,6 @@ class AdminStore extends ChangeNotifier {
 
   bool _started = false;
 
-  /// Loads the camp data the first time the admin is opened.
   void ensureLoaded() {
     if (_started) return;
     _started = true;
@@ -157,8 +152,6 @@ class AdminStore extends ChangeNotifier {
 
   static String? _nz(String? s) => (s == null || s.isEmpty || s == '—' || s == '-') ? null : s;
 
-  // ------------------------------------------------------------ numbers
-
   Iterable<Bed> bedsOf({String? camp, String? corpus}) => model.beds.where((b) {
         final r = model.roomById[b.roomId]!;
         return (camp == null || r.camp == camp) && (corpus == null || r.corpus == corpus);
@@ -186,8 +179,6 @@ class AdminStore extends ChangeNotifier {
 
   List<String> get demoFileNames => _demoFiles.keys.toList();
 
-  // ------------------------------------------------------------- import
-
   void importBytes(Uint8List bytes, String name) {
     imported = parseRotationXlsx(bytes, name, directory: people);
     draft = null;
@@ -206,14 +197,11 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Lists between the last applied rotation and [until] (exclusive) that were not applied.
   List<String> skippedBefore(DateTime until) => [
         for (final f in kRotationFiles)
           if (parseDate(f)!.isAfter(appliedUntil) && parseDate(f)!.isBefore(until)) f,
       ];
 
-  /// Runs the allocator. Earlier rotations that were not confirmed are applied
-  /// first, so the draft is computed on the real state of that day.
   void runAllocation() {
     final list = imported;
     if (list == null || list.blocked) return;
@@ -250,7 +238,6 @@ class AdminStore extends ChangeNotifier {
     recomputeForecast();
   }
 
-  /// Commandant decision for a person without a bed: lift repair and re-run.
   void liftRepairAndRerun(String roomId) {
     final room = model.roomById[roomId];
     if (room == null || !room.repair) return;
@@ -260,7 +247,6 @@ class AdminStore extends ChangeNotifier {
     recomputeForecast();
   }
 
-  /// Exception: put the person into another corpus (profile rule broken on purpose).
   String? placeByException(NoPlace n, String corpus, String reason) {
     final d = draft;
     if (d == null) return null;
@@ -282,8 +268,6 @@ class AdminStore extends ChangeNotifier {
     return null;
   }
 
-  // ----------------------------------------------------------- forecast
-
   Future<void> recomputeForecast() async {
     var state = stays;
     final ex = Map.of(extra);
@@ -291,7 +275,7 @@ class AdminStore extends ChangeNotifier {
     for (final f in kRotationFiles) {
       final date = parseDate(f)!;
       if (!date.isAfter(appliedUntil)) continue;
-      await Future<void>.delayed(Duration.zero); // keep the UI responsive
+      await Future<void>.delayed(Duration.zero);
       final l = parseRotationXlsx(_demoFiles['Вахта_$f.xlsx']!, 'Вахта_$f.xlsx', directory: {...model.people, ...ex});
       final r = Allocator(model, state, extra: ex).run(l);
       state = r.stays;
@@ -301,8 +285,6 @@ class AdminStore extends ChangeNotifier {
     forecast = rows;
     notifyListeners();
   }
-
-  // -------------------------------------------------------------- rooms
 
   String? toggleRepair(Room room, {required String reason}) {
     final busy = (model.bedsByRoom[room.id] ?? const <Bed>[]).where((b) => stays.containsKey(b.id)).length;
@@ -324,8 +306,6 @@ class AdminStore extends ChangeNotifier {
     notifyListeners();
     recomputeForecast();
   }
-
-  // -------------------------------------------------------------- sport
 
   int capacityOf(SportSlotTemplate t) => capacityOverride[_slotKey(t)] ?? t.capacity;
 

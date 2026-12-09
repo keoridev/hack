@@ -2,14 +2,8 @@ import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
-/// Shared building blocks of the worker app, after the «Альянс Алтын» UI kit:
-/// one yellow main action per screen, 52 dp controls, radius 12 / 24,
-/// regular-weight headings, caps labels, line icons, no gradients.
-
 const double kGap = 16;
 const double kRadius = AA.rCard;
-
-/// Dark blocks are black by the brand rules.
 const Color kInk = Color(0xFF000000);
 const Color kInkLine = Color(0x29FFFFFF);
 
@@ -36,14 +30,22 @@ class BigButton extends StatelessWidget {
       BigButtonKind.primary => (AA.yellow, AA.ink, BorderSide.none),
       BigButtonKind.dark => (AA.inverted, Colors.white, BorderSide.none),
       BigButtonKind.success => (c.success, Colors.white, BorderSide.none),
-      BigButtonKind.secondary =>
-        (Colors.transparent, c.textPrimary, BorderSide(color: c.borderStrong, width: 1.2)),
-      BigButtonKind.danger =>
-        (Colors.transparent, c.error, BorderSide(color: c.error, width: 1.2)),
+      BigButtonKind.secondary => (
+        Colors.transparent,
+        c.textPrimary,
+        BorderSide(color: c.borderStrong, width: 1.2),
+      ),
+      BigButtonKind.danger => (
+        Colors.transparent,
+        c.error,
+        BorderSide(color: c.error, width: 1.2),
+      ),
     };
-    // Grows with long Kyrgyz labels and the largest text size instead of cutting text.
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: double.infinity, minHeight: AA.control + 4),
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: AA.control + 4,
+      ),
       child: FilledButton(
         onPressed: onPressed,
         style: FilledButton.styleFrom(
@@ -55,14 +57,25 @@ class BigButton extends StatelessWidget {
           side: side,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AA.rButton)),
-          textStyle: const TextStyle(fontFamily: AA.font, fontSize: 17, fontWeight: FontWeight.w500),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AA.rButton),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: AA.font,
+            fontSize: 17,
+            fontWeight: FontWeight.w500,
+          ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 10)],
-            Flexible(child: Text(label, maxLines: 3, textAlign: TextAlign.center)),
+            if (icon != null) ...[
+              Icon(icon, size: 22),
+              const SizedBox(width: 10),
+            ],
+            Flexible(
+              child: Text(label, maxLines: 3, textAlign: TextAlign.center),
+            ),
           ],
         ),
       ),
@@ -71,7 +84,13 @@ class BigButton extends StatelessWidget {
 }
 
 class Panel extends StatelessWidget {
-  const Panel({required this.child, this.padding = const EdgeInsets.all(20), this.color, this.borderColor, super.key});
+  const Panel({
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.color,
+    this.borderColor,
+    super.key,
+  });
 
   final Widget child;
   final EdgeInsets padding;
@@ -87,14 +106,15 @@ class Panel extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? c.surface,
         borderRadius: BorderRadius.circular(kRadius),
-        border: borderColor == null ? null : Border.all(color: borderColor!, width: 1.2),
+        border: borderColor == null
+            ? null
+            : Border.all(color: borderColor!, width: 1.2),
       ),
       child: child,
     );
   }
 }
 
-/// Caps label above a block, orange by the brand (12, weight 500).
 class Caption extends StatelessWidget {
   const Caption(this.text, {this.color, super.key});
 
@@ -102,11 +122,12 @@ class Caption extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text.toUpperCase(), style: AA.label(color ?? AA.orange).copyWith(fontSize: 13));
+  Widget build(BuildContext context) => Text(
+        text.toUpperCase(),
+        style: AA.label(color ?? AA.orange).copyWith(fontSize: 13),
+      );
 }
 
-/// Signature brand divider: caps label, line, cross «+», line.
 class CrossRule extends StatelessWidget {
   const CrossRule(this.text, {super.key});
 
@@ -117,10 +138,13 @@ class CrossRule extends StatelessWidget {
     final line = context.colors.border;
     return Row(
       children: [
-        Caption(text),
+        Flexible(child: Caption(text)),
         const SizedBox(width: 12),
         Expanded(child: Container(height: 1, color: line)),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: CrossMark(size: 12)),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: CrossMark(size: 12),
+        ),
         SizedBox(width: 24, child: Container(height: 1, color: line)),
       ],
     );
@@ -139,10 +163,13 @@ class CrossMark extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: Stack(alignment: Alignment.center, children: [
-        Container(width: size, height: 1.6, color: c),
-        Container(width: 1.6, height: size, color: c),
-      ]),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(width: size, height: 1.6, color: c),
+          Container(width: 1.6, height: size, color: c),
+        ],
+      ),
     );
   }
 }
@@ -168,9 +195,13 @@ class PageTitle extends StatelessWidget {
       );
 }
 
-/// Icon + label + value row used in info cards.
 class InfoRow extends StatelessWidget {
-  const InfoRow({required this.icon, required this.label, required this.value, super.key});
+  const InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    super.key,
+  });
 
   final IconData icon;
   final String label;
@@ -198,11 +229,20 @@ class InfoRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: TextStyle(fontSize: 15, color: c.textMuted)),
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 15, color: c.textMuted),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: TextStyle(fontSize: 18, height: 1.3, fontWeight: FontWeight.w500, color: c.textPrimary, fontFeatures: AA.tnum),
+                  style: TextStyle(
+                    fontSize: 18,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: c.textPrimary,
+                    fontFeatures: AA.tnum,
+                  ),
                 ),
               ],
             ),
@@ -213,9 +253,14 @@ class InfoRow extends StatelessWidget {
   }
 }
 
-/// Coloured notice: tip, warning or success.
 class Notice extends StatelessWidget {
-  const Notice({required this.icon, required this.text, required this.color, this.title, super.key});
+  const Notice({
+    required this.icon,
+    required this.text,
+    required this.color,
+    this.title,
+    super.key,
+  });
 
   final IconData icon;
   final String? title;
@@ -243,10 +288,24 @@ class Notice extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (title != null) ...[
-                  Text(title!, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: color)),
+                  Text(
+                    title!,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
                   const SizedBox(height: 4),
                 ],
-                Text(text, style: TextStyle(fontSize: 16, height: 1.4, color: c.textSecondary)),
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 1.4,
+                    color: c.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -256,7 +315,6 @@ class Notice extends StatelessWidget {
   }
 }
 
-/// Capacity bar: how full a session is.
 class LoadBar extends StatelessWidget {
   const LoadBar({required this.value, required this.full, super.key});
 
@@ -279,17 +337,26 @@ class LoadBar extends StatelessWidget {
   }
 }
 
-/// Bottom sheet with a consistent look: handle, title, content, actions.
-Future<T?> showBigSheet<T>(BuildContext context, {required Widget Function(BuildContext) builder}) {
+Future<T?> showBigSheet<T>(
+  BuildContext context, {
+  required Widget Function(BuildContext) builder,
+}) {
   final c = context.colors;
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: c.background,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AA.rCard))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AA.rCard)),
+    ),
     builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        20 + MediaQuery.viewInsetsOf(ctx).bottom,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,7 +366,10 @@ Future<T?> showBigSheet<T>(BuildContext context, {required Widget Function(Build
               width: 44,
               height: 5,
               margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(color: c.borderStrong, borderRadius: BorderRadius.circular(3)),
+              decoration: BoxDecoration(
+                color: c.borderStrong,
+                borderRadius: BorderRadius.circular(3),
+              ),
             ),
           ),
           builder(ctx),

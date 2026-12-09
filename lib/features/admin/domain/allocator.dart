@@ -2,7 +2,6 @@ import 'package:app_base/features/admin/domain/camp_models.dart';
 
 String _d(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 
-/// Static camp structure + the corpus rule table derived from who lives where.
 class CampModel {
   CampModel({required this.rooms, required this.beds, required this.people}) {
     for (final b in beds) {
@@ -22,7 +21,6 @@ class CampModel {
   final Map<String, Bed> bedById = {};
   final Map<String, Room> roomById = {};
 
-  /// (camp|dept|category|sex|shift) → corpus, with the number of residents behind it.
   final Map<String, ({String corpus, int count})> rules = {};
   final Map<String, String> _loose = {};
   final Map<String, String> positionCategory = {};
@@ -59,7 +57,6 @@ class CampModel {
 
   String categoryOf(String position) => positionCategory[position] ?? 'Рабочий';
 
-  /// Corpus by profile. Women always go to the women's floor (rule 4 beats profile).
   String corpusFor(Person p) {
     final r = rules[key(p.camp, p.dept, p.category, p.sex, p.shift)];
     if (r != null) return r.corpus;
@@ -71,8 +68,6 @@ class CampModel {
   }
 }
 
-/// Greedy allocator with the case rules 1–6 and the soft goals:
-/// own bed first, then pack rooms of the same shift, then colleagues together.
 class Allocator {
   Allocator(this.m, Map<String, Stay> stays, {Map<String, Person>? extra})
       : stays = Map.of(stays),
@@ -87,7 +82,6 @@ class Allocator {
   Iterable<Stay> staysInRoom(String roomId) =>
       (m.bedsByRoom[roomId] ?? const []).map((b) => stays[b.id]).whereType<Stay>();
 
-  /// Shift a room "belongs" to: set by whoever lives there (rule 2).
   String? roomShift(String roomId) {
     for (final s in staysInRoom(roomId)) {
       final p = personOf(s);
@@ -118,9 +112,9 @@ class Allocator {
   int _score(Bed b, Person p) {
     final inRoom = staysInRoom(b.roomId).toList();
     var s = 0;
-    if (inRoom.isNotEmpty) s += 100; // pack rooms of the same shift, keep empty rooms
+    if (inRoom.isNotEmpty) s += 100;
     s += 20 * inRoom.where((x) => personOf(x)?.dept == p.dept).length;
-    if (b.fixedTab == null) s += 5; // do not take beds pinned to someone who is away
+    if (b.fixedTab == null) s += 5;
     return s;
   }
 
@@ -148,10 +142,8 @@ class Allocator {
     final noPlace = <NoPlace>[];
     final newPeople = <String, Person>{};
 
-    // Guests whose booking ended leave on their own.
     stays.removeWhere((_, s) => personOf(s)?.isGuest == true && !s.to.isAfter(date));
 
-    // 1. Departures free the beds first.
     final departing = {for (final r in list.departures) r.tab};
     for (final r in list.departures) {
       final e = stays.entries.where((e) => e.value.personId == r.tab).firstOrNull;
@@ -159,13 +151,12 @@ class Allocator {
       departed.add(Departure(person: personFromRow(r), bedId: e?.key));
     }
 
-    // 2. Arrivals: shift partners go back to their pinned bed (rule 3).
     final rest = <(RotationRow, Person, String?)>[];
     for (final r in list.arrivals) {
       final p = personFromRow(r);
       if (p.isNew) newPeople[p.id] = p;
       people[p.id] = p;
-      if (stays.values.any((s) => s.personId == p.id)) continue; // already in a bed
+      if (stays.values.any((s) => s.personId == p.id)) continue;
       final to = r.to ?? date.add(const Duration(days: 15));
       final own = m.beds.where((b) => b.isFixedFor(p.id)).firstOrNull;
       if (own != null) {
@@ -193,7 +184,6 @@ class Allocator {
       }
     }
 
-    // 3. Everybody else: hardest first (fewest admissible beds).
     while (rest.isNotEmpty) {
       rest.sort((a, b) => candidates(a.$2, m.corpusFor(a.$2)).length
           .compareTo(candidates(b.$2, m.corpusFor(b.$2)).length));
@@ -268,7 +258,6 @@ class Allocator {
     for (final r in m.rooms.where((r) => r.camp == p.camp && r.corpus == corpus && r.repair && r.female == p.female)) {
       options.add('Снять с ремонта ${r.id} (${r.places} места)');
     }
-    // Exception: another corpus of the same camp.
     final other = <String, int>{};
     for (final r in m.rooms.where((r) => r.camp == p.camp && r.corpus != corpus && r.corpus != 'П4')) {
       if (_whyNot(r, p) != null) continue;
@@ -278,7 +267,6 @@ class Allocator {
     for (final e in other.entries.take(2)) {
       options.add('Исключение: ${e.key}, свободно ${e.value} (с причиной в журнале)');
     }
-    // When does a bed of the right shift free up?
     DateTime? soon;
     for (final r in m.rooms.where((r) => r.camp == p.camp && r.corpus == corpus && !r.repair && r.female == p.female)) {
       final sh = roomShift(r.id);

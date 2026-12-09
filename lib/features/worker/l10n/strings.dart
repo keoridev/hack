@@ -1,11 +1,8 @@
-/// Two interface languages: Russian and Kyrgyz.
-/// Kept as plain maps so a translator can edit them without touching code.
 abstract final class Strings {
   static const Map<String, Map<String, String>> _t = {
     'ru': {
       'app': 'Жайлоо',
       'company': 'Альянс Алтын',
-      // login
       'login.title': 'Вход',
       'login.tabHint': 'Введите табельный номер',
       'login.tabCaption': 'Он есть в пропуске и в листке заселения',
@@ -32,12 +29,10 @@ abstract final class Strings {
       'pass.place': '{kind} · {camp}',
       'pass.cancel': 'Отменить запись',
       'pass.cancelRule': 'Бесплатная отмена не позднее чем за 1 час до начала. После 3 неявок запись доступна только за сутки.',
-      // nav
       'nav.home': 'Главная',
       'nav.sport': 'Спорт',
       'nav.bookings': 'Записи',
       'nav.profile': 'Профиль',
-      // home
       'home.hello': 'Здравствуйте,',
       'home.myRoom': 'Моя комната',
       'home.corpus': 'Корпус',
@@ -64,14 +59,12 @@ abstract final class Strings {
       'home.alt.title': 'Высота 2700 м · день {d} после заезда',
       'home.alt.text': 'Первые 3 дня лучше лёгкая нагрузка: растяжка, кардио без рывков. Пейте больше воды.',
       'home.waitlist': 'В очереди: {n}-й',
-      // shift
       'shift.day': 'Дневная · 08:00–20:00',
       'shift.night': 'Ночная · 20:00–08:00',
       'shift.dayShort': 'Дневная',
       'shift.nightShort': 'Ночная',
       'camp.pioneer': 'Пионерский лагерь',
       'camp.camp2700': 'Лагерь 2700',
-      // sport
       'sport.title': 'Спортзал и секции',
       'sport.onlyMine': 'Только удобное для моей смены',
       'sport.free': 'Свободно {n} из {c}',
@@ -96,7 +89,6 @@ abstract final class Strings {
       'kind.gym': 'Фитнес-зал',
       'kind.football': 'Футбол',
       'kind.volleyball': 'Волейбол',
-      // confirm
       'confirm.book': 'Записаться?',
       'confirm.queue': 'Встать в очередь?',
       'confirm.queueText': 'Мест нет. Если кто-то отменит запись, место автоматически перейдёт к вам, придёт уведомление.',
@@ -112,7 +104,6 @@ abstract final class Strings {
       'confirm.cancelText': 'Место сразу перейдёт следующему в очереди.',
       'confirm.yesCancel': 'Да, отменить',
       'confirm.keep': 'Оставить запись',
-      // results
       'res.booked': 'Вы записаны',
       'res.queued': 'Вы в очереди: {n}-й. Сообщим, когда освободится место',
       'res.cancelled': 'Запись отменена',
@@ -120,7 +111,6 @@ abstract final class Strings {
       'res.conflict': 'У вас уже есть запись на это время',
       'res.limit': 'Можно не больше 4 записей на неделю. Отмените одну из записей',
       'res.promoted': 'Освободилось место. Вы записаны: {what}',
-      // bookings
       'book.title': 'Мои записи',
       'book.empty': 'Записей пока нет',
       'book.emptyText': 'Выберите тренировку — это займёт меньше минуты',
@@ -128,7 +118,6 @@ abstract final class Strings {
       'book.qr': 'Покажите этот код инструктору на входе',
       'book.upcoming': 'Предстоящие',
       'book.rules': 'Правила: до 4 записей в неделю · отмена не позже чем за 1 час · после 3 неявок запись только за сутки',
-      // profile
       'prof.title': 'Профиль',
       'prof.tab': 'Таб. №',
       'prof.lang': 'Язык',
@@ -312,12 +301,10 @@ abstract final class Strings {
   static String weekdayFull(String lang, DateTime d) =>
       (lang == 'ky' ? _wdFullKy : _wdFullRu)[d.weekday - 1];
 
-  /// «10 декабря» / «10-декабрь».
   static String dayMonth(String lang, DateTime d) => lang == 'ky'
       ? '${d.day}-${_monthsKy[d.month - 1]}'
       : '${d.day} ${_monthsRu[d.month - 1]}';
 
-  /// «10.12».
   static String short(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
 

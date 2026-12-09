@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 
-/// Semantic color tokens exposed via [ThemeExtension].
-/// Styled strictly after the «Альянс Алтын» brandbook (Bauns):
-/// Yellow #FCB018, Orange #FF760D, Norm #00948D, Alarm #E22D00.
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -37,10 +34,6 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color warning;
   final Color error;
 
-  // Brand rule: no gradients on buttons and cards. Kept only for legacy widgets.
-  static const LinearGradient brandGradient = LinearGradient(colors: [Color(0xFFFCB018), Color(0xFFFCB018)]);
-
-  /// Dark variant: black page, graphite surfaces (#262626 / #333333 from the palette).
   static const dark = AppColors(
     background: Color(0xFF000000),
     surface: Color(0xFF262626),
@@ -58,7 +51,6 @@ class AppColors extends ThemeExtension<AppColors> {
     error: Color(0xFFE22D00),
   );
 
-  /// Corporate light: white page, #F4F4F4 surfaces, black text (tokens.json).
   static const light = AppColors(
     background: Color(0xFFFFFFFF),
     surface: Color(0xFFF4F4F4),

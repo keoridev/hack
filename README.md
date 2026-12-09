@@ -92,7 +92,7 @@ py -I tool/gen_mock_data.py "<папка «Исходные материалы»
 ```
 lib/
   app.dart, main.dart
-  core/theme, core/router, core/widgets/aa_brand_widgets.dart   — бренд «Альянс Алтын»
+  core/theme, core/router, core/widgets/aa_logo.dart   — бренд «Альянс Алтын»
   features/worker/
     domain/models.dart          — вахтовик, занятие, запись
     data/mock_data.dart         — сгенерировано из CSV

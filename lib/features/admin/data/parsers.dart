@@ -1,16 +1,15 @@
 import 'dart:typed_data';
 
-import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/data/xlsx_reader.dart';
+import 'package:app_base/features/admin/domain/camp_models.dart';
 
-/// `;`-separated CSV with a BOM, as exported from the HR system.
 List<Map<String, String>> parseCsv(String text) {
   final lines = text.replaceFirst('﻿', '').split('\n').map((l) => l.trimRight()).where((l) => l.isNotEmpty).toList();
   if (lines.isEmpty) return [];
   final head = lines.first.split(';').map((h) => h.trim()).toList();
   return [
     for (final l in lines.skip(1))
-      {for (var (i, v) in l.split(';').indexed) if (i < head.length) head[i]: v.trim()},
+      {for (final (i, v) in l.split(';').indexed) if (i < head.length) head[i]: v.trim()},
   ];
 }
 
@@ -26,7 +25,6 @@ DateTime? parseDate(String? s) {
   return null;
 }
 
-/// Our fields and the words that recognise them in somebody else's header.
 const _fields = <String, List<String>>{
   'tab': ['таб'],
   'name': ['фио', 'ф.и.о', 'сотрудник', 'работник'],
@@ -53,9 +51,6 @@ const fieldTitles = <String, String>{
   'note': 'Примечание',
 };
 
-/// Reads an HR rotation workbook: sheets «Заезд» and «Выезд», a title row with
-/// the date, a header row somewhere in the first rows. Columns are found by
-/// meaning, not by position, so a reordered or renamed file still works.
 RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<String, Person> directory}) {
   final book = readXlsx(bytes);
   final arrivals = <RotationRow>[];
@@ -72,7 +67,6 @@ RotationList parseRotationXlsx(Uint8List bytes, String fileName, {required Map<S
     if (!isIn && !isOut) continue;
     final rows = entry.value;
 
-    // Header: first row (within 15) that has a «таб» cell.
     var headerAt = -1;
     for (var i = 0; i < rows.length && i < 15; i++) {
       date ??= parseDate(rows[i].join(' '));

@@ -4,9 +4,6 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
-/// Minimal .xlsx reader: sheet name → rows of cell strings.
-/// Handles shared strings, inline strings, numbers and Excel serial dates
-/// in date-formatted cells. Enough for HR lists; no formulas evaluation.
 Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
   final zip = ZipDecoder().decodeBytes(bytes);
   String? file(String path) {
@@ -21,7 +18,6 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
       si.findAllElements('t').map((t) => t.innerText).join(),
   ];
 
-  // Date-formatted styles (built-in ids 14–22 or custom formats with d/m/y).
   final styles = doc('xl/styles.xml');
   final customDate = <int>{
     for (final nf in styles.findAllElements('numFmt'))
@@ -62,7 +58,8 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
         final v = c.findElements('v').firstOrNull?.innerText ?? '';
         String text;
         if (t == 's') {
-          text = shared[int.parse(v)];
+          final idx = int.tryParse(v);
+          text = (idx != null && idx >= 0 && idx < shared.length) ? shared[idx] : v;
         } else if (t == 'inlineStr') {
           text = c.findAllElements('t').map((e) => e.innerText).join();
         } else if (t == 'str' || t == 'b' || t == 'e') {

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// «Альянс Алтын» corporate tokens (AltynAlyans-design-mobile/tokens.json).
 abstract final class AA {
   static const yellow = Color(0xFFFCB018);
   static const yellowPressed = Color(0xFFF08811);
   static const yellowSoft = Color(0xFFFFECC5);
   static const orange = Color(0xFFFF760D);
-  static const ink = Color(0xFF121212); // text on yellow buttons
+  static const ink = Color(0xFF121212);
   static const black = Color(0xFF000000);
   static const inverted = Color(0xFF262626);
   static const darkGray = Color(0xFF333333);
@@ -28,12 +27,20 @@ abstract final class AA {
 
   static const tnum = [FontFeature.tabularFigures()];
 
-  /// Section label: caps, 12–13, weight 500.
-  static TextStyle label([Color color = orange]) =>
-      TextStyle(fontSize: 12, height: 1, fontWeight: FontWeight.w500, letterSpacing: 0.6, color: color);
+  static TextStyle label([Color color = orange]) => TextStyle(
+        fontSize: 12,
+        height: 1,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0.6,
+        color: color,
+      );
 
-  /// Numbers: tabular, so columns do not jump.
-  static TextStyle number(double size, {Color? color, FontWeight weight = FontWeight.w500}) => TextStyle(
+  static TextStyle number(
+    double size, {
+    Color? color,
+    FontWeight weight = FontWeight.w500,
+  }) =>
+      TextStyle(
         fontSize: size,
         height: 1.0,
         fontWeight: weight,

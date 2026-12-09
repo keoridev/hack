@@ -24,7 +24,6 @@ const kAdminNav = [
   AdminNav('/admin/log', 'Журнал', Icons.history_outlined),
 ];
 
-/// Desktop admin: always light, fixed text scale, sidebar navigation.
 class AdminShell extends StatelessWidget {
   const AdminShell({required this.store, required this.location, required this.child, super.key});
 

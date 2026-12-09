@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/core/widgets/aa_logo.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
@@ -7,8 +9,6 @@ import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Login with a personnel number and a 4-digit PIN on a large keypad:
-/// no system keyboard, no registration.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -23,16 +23,20 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
 
   void _press(String digit) {
-    HapticFeedback.selectionClick();
+    unawaited(HapticFeedback.selectionClick());
+    var shouldSubmit = false;
     setState(() {
       _error = null;
       if (_pinStep) {
         if (_pin.length < 4) _pin += digit;
-        if (_pin.length == 4) _submitPin();
+        shouldSubmit = _pin.length == 4;
       } else if (_tab.length < 6) {
         _tab += digit;
       }
     });
+    if (shouldSubmit) {
+      _submitPin();
+    }
   }
 
   void _erase() {
@@ -61,14 +65,21 @@ class _LoginPageState extends State<LoginPage> {
   void _submitPin() {
     final store = WorkerScope.read(context);
     final result = store.login(_tab, _pin);
-    if (result == LoginResult.wrongPin) {
-      _error = store.t('login.wrongPin');
-      _pin = '';
+    if (result != LoginResult.ok && mounted) {
+      setState(() {
+        _error = store.t(
+          result == LoginResult.unknownTab
+              ? 'login.unknownTab'
+              : 'login.wrongPin',
+        );
+        _pin = '';
+      });
     }
   }
 
   void _pickDemo(Worker w) {
     Navigator.of(context).pop();
+    if (!mounted) return;
     setState(() {
       _tab = w.tabNo;
       _pinStep = true;
@@ -90,7 +101,9 @@ class _LoginPageState extends State<LoginPage> {
               builder: (context, box) => SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight - 32),
+                  constraints: BoxConstraints(
+                    minHeight: (box.maxHeight - 32).clamp(0, double.infinity),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -98,7 +111,10 @@ class _LoginPageState extends State<LoginPage> {
                         children: [
                           const AaLogo(height: 36),
                           const Spacer(),
-                          _LangToggle(lang: store.lang, onChanged: store.setLang),
+                          _LangToggle(
+                            lang: store.lang,
+                            onChanged: store.setLang,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 32),
@@ -108,34 +124,57 @@ class _LoginPageState extends State<LoginPage> {
                           child: TextButton.icon(
                             onPressed: () => setState(() {
                               _pinStep = false;
+                              _pin = '';
                               _error = null;
                             }),
                             style: TextButton.styleFrom(
                               foregroundColor: c.textSecondary,
-                              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                              textStyle: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 12,
+                              ),
                             ),
-                            icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              size: 22,
+                            ),
                             label: Text('${store.t('login.back')} · $_tab'),
                           ),
                         ),
-                      PageTitle(store.t(_pinStep ? 'login.pinHint' : 'login.tabHint')),
+                      PageTitle(
+                        store.t(_pinStep ? 'login.pinHint' : 'login.tabHint'),
+                      ),
                       const SizedBox(height: 6),
                       Text(
-                        store.t(_pinStep ? 'login.pinCaption' : 'login.tabCaption'),
+                        store.t(
+                          _pinStep ? 'login.pinCaption' : 'login.tabCaption',
+                        ),
                         style: TextStyle(fontSize: 16, color: c.textMuted),
                       ),
                       const SizedBox(height: 24),
-                      _pinStep ? _PinDots(count: _pin.length) : _TabDisplay(value: _tab),
+                      if (_pinStep)
+                        _PinDots(count: _pin.length)
+                      else
+                        _TabDisplay(value: _tab),
                       SizedBox(
                         height: 52,
                         child: _error == null
                             ? null
                             : Padding(
                                 padding: const EdgeInsets.only(top: 12),
-                                child: Text(_error!,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: c.error)),
+                                child: Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                    color: c.error,
+                                  ),
+                                ),
                               ),
                       ),
                       _Keypad(onDigit: _press, onErase: _erase),
@@ -153,8 +192,10 @@ class _LoginPageState extends State<LoginPage> {
                           Icon(Icons.wifi_outlined, size: 18, color: c.success),
                           const SizedBox(width: 6),
                           Flexible(
-                            child: Text(store.t('login.offline'),
-                                style: TextStyle(fontSize: 14, color: c.textMuted)),
+                            child: Text(
+                              store.t('login.offline'),
+                              style: TextStyle(fontSize: 14, color: c.textMuted),
+                            ),
                           ),
                         ],
                       ),
@@ -163,7 +204,10 @@ class _LoginPageState extends State<LoginPage> {
                         onPressed: () => _openDemo(context),
                         style: TextButton.styleFrom(
                           foregroundColor: c.accent,
-                          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                          textStyle: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                         child: Text(store.t('login.demo')),
                       ),
@@ -180,40 +224,65 @@ class _LoginPageState extends State<LoginPage> {
 
   void _openDemo(BuildContext context) {
     final store = WorkerScope.read(context);
-    showBigSheet<void>(
-      context,
-      builder: (ctx) {
-        final c = ctx.colors;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(store.t('login.demo'),
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: c.textPrimary)),
-            const SizedBox(height: 4),
-            Text(store.t('login.demoPin'), style: TextStyle(fontSize: 16, color: c.textMuted)),
-            const SizedBox(height: 12),
-            for (final w in kWorkers)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                onTap: () => _pickDemo(w),
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: c.surfaceElevated,
-                  child: Text(w.initials,
-                      style: TextStyle(fontWeight: FontWeight.w500, color: c.textPrimary)),
+    unawaited(
+      showBigSheet<void>(
+        context,
+        builder: (ctx) {
+          final c = ctx.colors;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                store.t('login.demo'),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w500,
+                  color: c.textPrimary,
                 ),
-                title: Text('${w.fullName} · ${w.tabNo}',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.textPrimary)),
-                subtitle: Text(
-                  '${store.t('camp.${w.camp.name}')} · ${store.t(w.shift == Shift.day ? 'shift.dayShort' : 'shift.nightShort')}'
-                  '${w.status == StayStatus.home ? ' · ${store.t('home.statusHome')}' : w.status == StayStatus.upcoming ? ' · ${store.t('home.statusUpcoming')}' : ''}',
-                  style: TextStyle(fontSize: 15, color: c.textMuted),
-                ),
-                trailing: Icon(Icons.chevron_right_rounded, color: c.textMuted),
               ),
-          ],
-        );
-      },
+              const SizedBox(height: 4),
+              Text(
+                store.t('login.demoPin'),
+                style: TextStyle(fontSize: 16, color: c.textMuted),
+              ),
+              const SizedBox(height: 12),
+              for (final w in kWorkers)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                  onTap: () => _pickDemo(w),
+                  leading: CircleAvatar(
+                    radius: 24,
+                    backgroundColor: c.surfaceElevated,
+                    child: Text(
+                      w.initials,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w500,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    '${w.fullName} · ${w.tabNo}',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w500,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${store.t('camp.${w.camp.name}')} · ${store.t(w.shift == Shift.day ? 'shift.dayShort' : 'shift.nightShort')}'
+                    '${w.status == StayStatus.home ? ' · ${store.t('home.statusHome')}' : w.status == StayStatus.upcoming ? ' · ${store.t('home.statusUpcoming')}' : ''}',
+                    style: TextStyle(fontSize: 15, color: c.textMuted),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: c.textMuted,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -256,7 +325,10 @@ class _TabDisplay extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: value.isEmpty ? c.borderStrong : c.accent, width: 2),
+        border: Border.all(
+          color: value.isEmpty ? c.borderStrong : c.accent,
+          width: 2,
+        ),
       ),
       child: Text(
         value.isEmpty ? '— — — —' : value,
@@ -264,7 +336,9 @@ class _TabDisplay extends StatelessWidget {
           fontSize: 38,
           fontWeight: FontWeight.w500,
           letterSpacing: 6,
-          color: value.isEmpty ? c.textMuted.withValues(alpha: 0.5) : c.textPrimary,
+          color: value.isEmpty
+              ? c.textMuted.withValues(alpha: 0.5)
+              : c.textPrimary,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
@@ -294,7 +368,10 @@ class _PinDots extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: filled ? c.accent : Colors.transparent,
-              border: Border.all(color: filled ? c.accent : c.borderStrong, width: 2.5),
+              border: Border.all(
+                color: filled ? c.accent : c.borderStrong,
+                width: 2.5,
+              ),
             ),
           );
         }),
@@ -367,9 +444,19 @@ class _Key extends StatelessWidget {
           height: 68,
           child: Center(
             child: isErase
-                ? Icon(Icons.backspace_outlined, size: 28, color: c.textSecondary)
-                : Text(label,
-                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w500, color: c.textPrimary)),
+                ? Icon(
+                    Icons.backspace_outlined,
+                    size: 28,
+                    color: c.textSecondary,
+                  )
+                : Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w500,
+                      color: c.textPrimary,
+                    ),
+                  ),
           ),
         ),
       ),

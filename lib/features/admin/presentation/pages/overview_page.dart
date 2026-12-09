@@ -15,13 +15,12 @@ const kCorpusWho = {
   'Л2': 'Рудник · ночная смена',
 };
 
-/// One line of the occupancy table: a corpus, or the women's floor of П3 on its own.
 class CorpusLine {
   CorpusLine(this.camp, this.corpus, this.female, this.floors);
 
   final String camp;
   final String corpus;
-  final bool? female; // null — whole corpus without a women's floor
+  final bool? female;
   final Set<int> floors;
   int total = 0, busy = 0, repair = 0;
 
@@ -53,7 +52,7 @@ List<CorpusLine> corpusLines(AdminStore s) {
   }
   final out = lines.values.toList()
     ..sort((a, b) {
-      final c = a.camp.compareTo(b.camp) * -1; // Пионерский first
+      final c = a.camp.compareTo(b.camp) * -1;
       if (c != 0) return c;
       final d = a.corpus.compareTo(b.corpus);
       return d != 0 ? d : (a.female == true ? 1 : 0).compareTo(b.female == true ? 1 : 0);

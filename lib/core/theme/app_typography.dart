@@ -1,8 +1,6 @@
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
-/// Deliberate typographic scale with tight line heights and tabular figures
-/// for counters, timestamps, and metrics.
 abstract final class AppTypography {
   static TextTheme buildTextTheme(AppColors colors) {
     return TextTheme(
@@ -53,13 +51,6 @@ abstract final class AppTypography {
         letterSpacing: 0.2,
         color: colors.textMuted,
       ),
-    );
-  }
-
-  /// Apply to numeric counters, timers, and table values to prevent layout jitter.
-  static TextStyle tabular(TextStyle base) {
-    return base.copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
 }

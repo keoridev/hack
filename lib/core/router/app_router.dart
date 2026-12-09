@@ -20,8 +20,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 abstract final class AppRouter {
-  /// Windows / macOS / Linux (also in a desktop browser) → admin panel.
-  /// Phones and tablets → worker app only; the admin is not reachable there.
   static bool get isDesktop => switch (defaultTargetPlatform) {
         TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
         _ => false,

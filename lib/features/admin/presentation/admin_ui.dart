@@ -1,10 +1,6 @@
 import 'package:app_base/core/theme/aa.dart';
 import 'package:flutter/material.dart';
 
-/// Desktop building blocks after the «Альянс Алтын» web design system:
-/// white page, #F4F4F4 panels (radius 24), regular-weight headings,
-/// caps orange labels with the «+» cross rule, one yellow action per screen.
-
 String dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 String dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
 String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -52,7 +48,6 @@ class AdminPage extends StatelessWidget {
   }
 }
 
-/// Caps label · line · «+» · line.
 class Rule extends StatelessWidget {
   const Rule(this.text, {this.trailing, super.key});
 
@@ -114,7 +109,6 @@ class Panel extends StatelessWidget {
       );
 }
 
-/// Big number tile: label caps, number in tabular figures, note.
 class Kpi extends StatelessWidget {
   const Kpi({required this.label, required this.value, this.note, this.color, this.dark = false, super.key});
 
@@ -193,7 +187,6 @@ class Btn extends StatelessWidget {
   }
 }
 
-/// Status tag: only norma / avariya / neutral, as the brand allows.
 class Tag extends StatelessWidget {
   const Tag(this.text, {this.color = AA.gray, this.filled = false, super.key});
 
@@ -214,7 +207,6 @@ class Tag extends StatelessWidget {
       );
 }
 
-/// Plain table: header in caps grey, rows separated by thin lines.
 class SimpleTable extends StatelessWidget {
   const SimpleTable({required this.columns, required this.rows, this.flex, this.onTap, super.key});
 
@@ -235,7 +227,7 @@ class SimpleTable extends StatelessWidget {
           ],
         ),
       );
-      return Container(
+      return DecoratedBox(
         decoration: BoxDecoration(border: head ? null : const Border(top: BorderSide(color: AA.gray200))),
         child: i != null && onTap != null ? InkWell(onTap: () => onTap!(i), child: row) : row,
       );
@@ -250,7 +242,7 @@ class SimpleTable extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          Container(
+          ColoredBox(
             color: AA.gray100,
             child: line([for (final c in columns) Text(c.toUpperCase(), style: AA.label(AA.gray))], head: true),
           ),
@@ -287,7 +279,6 @@ class Cell extends StatelessWidget {
       );
 }
 
-/// Segmented control: dark active tab (#222) like the web site.
 class Segments<T> extends StatelessWidget {
   const Segments({required this.values, required this.value, required this.label, required this.onChanged, super.key});
 
@@ -322,7 +313,6 @@ class Segments<T> extends StatelessWidget {
       );
 }
 
-/// White notice with a coloured border; only the key word is coloured.
 class Callout extends StatelessWidget {
   const Callout({required this.title, required this.text, this.color = AA.orange, this.icon = Icons.info_outline, this.action, super.key});
 

@@ -10,7 +10,8 @@ class ProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.store;
     final c = context.colors;
-    final w = store.user!;
+    final w = store.user;
+    if (w == null) return const Scaffold(body: SizedBox.shrink());
 
     return Scaffold(
       body: SafeArea(
@@ -25,20 +26,41 @@ class ProfilePage extends StatelessWidget {
                   CircleAvatar(
                     radius: 34,
                     backgroundColor: c.accent,
-                    child: Text(w.initials,
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500, color: Colors.white)),
+                    child: Text(
+                      w.initials,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(w.fullName,
-                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: c.textPrimary)),
+                        Text(
+                          w.fullName,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w500,
+                            color: c.textPrimary,
+                          ),
+                        ),
                         const SizedBox(height: 2),
-                        Text('${store.t('prof.tab')} ${w.tabNo}',
-                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.textSecondary)),
-                        Text('${w.position} · ${w.department}', style: TextStyle(fontSize: 16, color: c.textMuted)),
+                        Text(
+                          '${store.t('prof.tab')} ${w.tabNo}',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w500,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '${w.position} · ${w.department}',
+                          style: TextStyle(fontSize: 16, color: c.textMuted),
+                        ),
                       ],
                     ),
                   ),
@@ -80,16 +102,32 @@ class ProfilePage extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.support_agent_outlined, size: 28, color: c.accent),
+                  Icon(
+                    Icons.support_agent_outlined,
+                    size: 28,
+                    color: c.accent,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(store.t('prof.help'),
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.textPrimary)),
+                        Text(
+                          store.t('prof.help'),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                            color: c.textPrimary,
+                          ),
+                        ),
                         const SizedBox(height: 4),
-                        Text(store.t('prof.helpText'), style: TextStyle(fontSize: 16, color: c.textSecondary)),
+                        Text(
+                          store.t('prof.helpText'),
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: c.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -101,7 +139,10 @@ class ProfilePage extends StatelessWidget {
               label: store.t('prof.logout'),
               icon: Icons.logout_outlined,
               kind: BigButtonKind.danger,
-              onPressed: store.logout,
+              onPressed: () {
+                ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+                store.logout();
+              },
             ),
             const SizedBox(height: 16),
             Row(
@@ -109,7 +150,12 @@ class ProfilePage extends StatelessWidget {
               children: [
                 Icon(Icons.wifi_outlined, size: 18, color: c.success),
                 const SizedBox(width: 6),
-                Text(store.t('prof.server'), style: TextStyle(fontSize: 14, color: c.textMuted)),
+                Flexible(
+                  child: Text(
+                    store.t('prof.server'),
+                    style: TextStyle(fontSize: 14, color: c.textMuted),
+                  ),
+                ),
               ],
             ),
           ],
@@ -119,7 +165,6 @@ class ProfilePage extends StatelessWidget {
   }
 }
 
-/// Large segmented choice: every option is a 56 dp tap target.
 class _ChoiceBlock<T> extends StatelessWidget {
   const _ChoiceBlock({
     required this.title,
@@ -163,7 +208,9 @@ class _ChoiceBlock<T> extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: v == value ? c.surface : Colors.transparent,
                         borderRadius: BorderRadius.circular(13),
-                        border: v == value ? Border.all(color: c.borderStrong) : null,
+                        border: v == value
+                            ? Border.all(color: c.borderStrong)
+                            : null,
                       ),
                       child: Text(
                         label,
@@ -171,7 +218,7 @@ class _ChoiceBlock<T> extends StatelessWidget {
                         maxLines: 2,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: v == value ? FontWeight.w500 : FontWeight.w500,
+                          fontWeight: FontWeight.w500,
                           color: v == value ? c.textPrimary : c.textMuted,
                         ),
                       ),

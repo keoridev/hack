@@ -5,7 +5,6 @@ import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:flutter/material.dart';
 
-/// Corpus plan: floors → rooms → beds. The women's floor is a block of its own.
 class RoomsPage extends StatefulWidget {
   const RoomsPage({this.camp, this.corpus, super.key});
 
@@ -224,7 +223,7 @@ class _BedLine extends StatelessWidget {
   }
 
   static String _short(String fio) {
-    final p = fio.split(' ');
+    final p = fio.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
     return p.length > 1 ? '${p[0]} ${p[1][0]}.' : fio;
   }
 }

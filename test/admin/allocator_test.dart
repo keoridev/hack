@@ -9,20 +9,9 @@ void main() {
     await s.load();
     expect(s.loadError, isNull);
     expect(s.forecast.length, 16);
-    final none = <String>[];
-    for (final f in s.forecast) {
-      final r = f.result;
-      // ignore: avoid_print
-      print('${r.fileName}: back ${r.returned.length}, algo ${r.placed.length}, '
-          'none ${r.noPlace.map((n) => n.person.id).join(',')}, out ${r.departed.length}');
-      none.addAll(r.noPlace.map((n) => n.person.id));
-    }
-    for (final f in s.forecast) {
-      for (final n in f.result.noPlace) {
-        // ignore: avoid_print
-        print('${n.person.id}: ${n.why.join(' | ')} || ${n.options.join(' | ')}');
-      }
-    }
+    final none = <String>[
+      for (final f in s.forecast) ...f.result.noPlace.map((n) => n.person.id),
+    ];
     expect(none, ['2039']);
   });
 }

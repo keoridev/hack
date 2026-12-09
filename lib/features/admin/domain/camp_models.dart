@@ -1,8 +1,3 @@
-/// Camp data model for the desktop admin (commandant / HR specialist).
-/// Mirrors the case files: rooms.csv, beds.csv, employees.csv,
-/// occupancy.csv (state on 10.12.2026) and the HR rotation Excel lists.
-library;
-
 const String kPioneer = 'Пионерский лагерь';
 const String kCamp2700 = 'Лагерь 2700';
 
@@ -60,12 +55,12 @@ class Person {
 
   final String id;
   final String name;
-  final String sex; // М / Ж
+  final String sex;
   final String dept;
   final String position;
-  final String category; // ИТР / Рабочий / Гость
+  final String category;
   final String camp;
-  final String shift; // Дневная / Ночная / —
+  final String shift;
   final String group;
   final String? partner;
   final bool isNew;
@@ -114,8 +109,6 @@ class GuestBooking {
   final DateTime from;
   final DateTime to;
 }
-
-// --------------------------------------------------------------- rotation
 
 class RotationRow {
   const RotationRow({
@@ -173,15 +166,12 @@ class RotationList {
   final List<RotationRow> arrivals;
   final List<RotationRow> departures;
 
-  /// Recognised columns: Excel header → our field.
   final Map<String, String> columns;
   List<ImportIssue> issues;
 
   bool get blocked => issues.any((i) => i.level == IssueLevel.block);
   int get newcomers => arrivals.where((r) => r.isNew).length;
 }
-
-// ------------------------------------------------------------- allocation
 
 class Placement {
   const Placement({required this.person, required this.bedId, required this.why});
@@ -226,7 +216,6 @@ class AllocationResult {
   final List<NoPlace> noPlace;
   final List<Departure> departed;
 
-  /// Occupancy after the rotation (draft, applied on confirm).
   final Map<String, Stay> stays;
   final Map<String, Person> newPeople;
 }
