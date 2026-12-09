@@ -332,10 +332,26 @@ class Allocator {
     // 2. Arrivals: shift partners go back to their pinned bed (rule 3).
     final rest = <(RotationRow, Person, String?)>[];
     for (final r in list.arrivals) {
+      final previous = people[r.tab];
       final p = personFromRow(r);
+      final existingBed = bedOf[p.id];
+      if (existingBed != null) {
+        // A repeated arrival does not create a second stay, extend dates, or
+        // silently change an existing resident's attributes. Account for it.
+        final resident = people[p.id] ?? p;
+        final why = [
+          'Уже проживает на кровати $existingBed: размещение и даты не изменены',
+          if (resident.camp != p.camp || resident.shift != p.shift || resident.sex != p.sex)
+            'Данные ОК отличаются от текущего проживания: требуется решение коменданта',
+        ];
+        final placement = Placement(person: resident, bedId: existingBed, why: why);
+        final bed = m.bedById[existingBed]!;
+        (bed.isFixedFor(p.id) ? returned : placed).add(placement);
+        continue;
+      }
       people[p.id] = p;
-      if (p.isNew) newPeople[p.id] = p;
-      if (bedOf.containsKey(p.id)) continue; // already in a bed: never a second one
+      // Store revised allocation-critical attributes as well as newcomers.
+      if (p.isNew || !identical(p, previous)) newPeople[p.id] = p;
       final missing = [
         if (p.sex.isEmpty) 'пол',
         if (p.shift.isEmpty) 'смена',

@@ -972,8 +972,8 @@ class _DraftSummary extends StatelessWidget {
     final none = draft.noPlace.length;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       KpiRow(children: [
-        Kpi(label: 'На свою кровать', value: '${draft.returned.length}', note: 'вернулись на прежнее место'),
-        Kpi(label: 'Подобрали', value: '${draft.placed.length}', note: 'новые и переселяемые'),
+        Kpi(label: 'На свою кровать', value: '${draft.returned.length}', note: 'закреплённые места, включая уже проживающих'),
+        Kpi(label: 'Подобрали', value: '${draft.placed.length}', note: 'новые, переселяемые и уже проживающие без закрепления'),
         Kpi(
           label: 'Без места',
           value: '$none',

@@ -231,8 +231,16 @@ class AdminStore extends ChangeNotifier {
   // ------------------------------------------------------------- import
 
   void importBytes(Uint8List bytes, String name) {
-    imported = parseRotationXlsx(bytes, name, directory: people);
+    // A failed replacement must never leave a previous draft confirmable.
+    imported = null;
     draft = null;
+    _draftExtra = {};
+    try {
+      imported = parseRotationXlsx(bytes, name, directory: people);
+    } catch (_) {
+      _changed();
+      rethrow;
+    }
     log.add(LogEntry(DateTime.now(), kAdminUser,
         'Загружен файл $name: заезд ${imported!.arrivals.length}, выезд ${imported!.departures.length}, '
         'ошибок ${imported!.issues.where((i) => i.level == IssueLevel.block).length}, '
