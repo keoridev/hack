@@ -199,5 +199,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(workerStore.user?.fullName, 'Турсунов Канат');
+
+    await tester.tap(find.text('Профиль'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile'), findsWidgets);
+    expect(find.text('LANGUAGE'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter personnel number'), findsOneWidget);
+
+    await tester.tap(find.text('RU'));
+    await tester.pumpAndSettle();
+    expect(find.text('Введите табельный номер'), findsOneWidget);
   });
 }
