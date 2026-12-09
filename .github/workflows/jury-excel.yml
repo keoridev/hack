@@ -18,6 +18,8 @@ jobs:
       - run: flutter pub get
       - run: flutter test test/admin/jury_excel_acceptance_test.dart --reporter expanded
       - if: always()
+        run: flutter test test/admin/rule_engine_acceptance_test.dart --reporter expanded
+      - if: always()
         run: flutter test --reporter expanded
       - if: always()
         run: flutter build web --release
