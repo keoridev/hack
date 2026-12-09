@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ReportsStore.useDemoCloud = true;
   final prefs = await SharedPreferences.getInstance();
   runApp(App(store: WorkerStore(prefs), admin: AdminStore(prefs), reports: ReportsStore(prefs)));
 }
