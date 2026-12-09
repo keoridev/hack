@@ -314,8 +314,8 @@ class Allocator {
         final free=freeBeds(r).where((b)=>b.fixedTab==null&&b.partnerTab==null).length;
         if(free==0) continue;
         final sh=roomShift(r.id);
-        if(sh=='Дневная'){day=math.max(0,day-free);}
-        else if(sh=='Ночная'){night=math.max(0,night-free);}
+        if(sh=='Дневная'){day=math.max(0,day-free).toInt();}
+        else if(sh=='Ночная'){night=math.max(0,night-free).toInt();}
         else if(sh==null){empty.add((r,free));}
       }
       final total=empty.fold<int>(0,(n,e)=>n+e.$2);
@@ -331,7 +331,8 @@ class Allocator {
       var best=0,bestScore=-1,bestDay=-1;
       for(var v=0;v<=total;v++){
         if(prev[v]==-1) continue;
-        final d=math.min(day,v),score=d+math.min(night,total-v);
+        final int d = math.min(day,v).toInt();
+        final int score = d + math.min(night,total-v).toInt();
         if(score>bestScore || (score==bestScore && d>bestDay)){
           best=v;bestScore=score;bestDay=d;
         }
