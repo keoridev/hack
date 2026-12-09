@@ -51,7 +51,28 @@ class AdminShell extends StatelessWidget {
                     listenable: store,
                     builder: (context, _) {
                       if (store.loading) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: AA.orange),
+                              ),
+                              SizedBox(height: 16),
+                              Text(
+                                'Загрузка данных лагеря…',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: AA.black),
+                              ),
+                              SizedBox(height: 6),
+                              Text(
+                                'Читаем справочник сотрудников, номерной фонд и списки пересменок',
+                                style: TextStyle(fontSize: 14, color: AA.gray),
+                              ),
+                            ],
+                          ),
+                        );
                       }
                       if (store.loadError != null) {
                         return Center(child: Text('Не удалось загрузить данные: ${store.loadError}'));

@@ -26,24 +26,60 @@ class AdminPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(40, 32, 40, 48),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 760 && actions.isNotEmpty;
+            final titleBlock = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 40,
+                    height: 1.08,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    subtitle!,
+                    style: const TextStyle(fontSize: 18, height: 1.33, color: AA.gray),
+                  ),
+                ],
+              ],
+            );
+
+            if (narrow) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title,
-                      style: const TextStyle(fontSize: 40, height: 1.08, fontWeight: FontWeight.w400, letterSpacing: -0.4)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 8),
-                    Text(subtitle!, style: const TextStyle(fontSize: 18, height: 1.33, color: AA.gray)),
-                  ],
+                  titleBlock,
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 12, runSpacing: 10, children: actions),
                 ],
-              ),
-            ),
-            for (final a in actions) ...[const SizedBox(width: 12), a],
-          ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: titleBlock),
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.end,
+                      children: actions,
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
         const SizedBox(height: 32),
         ...children,
@@ -419,25 +455,35 @@ class Segments<T> extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(14)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final v in values)
-            GestureDetector(
-              onTap: () => onChanged(v),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: v == value ? const Color(0xFF222222) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
+        child: Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            for (final v in values)
+              GestureDetector(
+                onTap: () => onChanged(v),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: v == value ? const Color(0xFF222222) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      label(v),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: v == value ? Colors.white : AA.black,
+                      ),
+                    ),
                   ),
-                  child: Text(label(v),
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: v == value ? Colors.white : AA.black)),
                 ),
               ),
-            ),
-        ]),
+          ],
+        ),
       );
 }
 

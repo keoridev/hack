@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 
 enum _Tab { returned, placed, none, out }
 
+enum _FileTab { arrivals, departures, newcomers, issues }
+
 class ImportPage extends StatefulWidget {
   const ImportPage({super.key});
 
@@ -18,17 +20,37 @@ class ImportPage extends StatefulWidget {
 
 class _ImportPageState extends State<ImportPage> {
   _Tab tab = _Tab.placed;
+  _FileTab fileTab = _FileTab.arrivals;
   String? error;
+
+  // Visible Loader state for Windows file picking, parsing, and allocation.
+  String? _loadingStage;
+  String? _loadingFile;
+
+  // Filters for the uploaded file preview (before/after allocation).
+  String fileQuery = '';
+  String? fileCamp;
+  String? fileShift;
+  final _fileSearch = TextEditingController();
+
+  // Filters for the allocation draft.
   String draftQuery = '';
+  String? draftCamp;
+  String? draftShift;
   final _draftSearch = TextEditingController();
+
+  bool get _isBusy => _loadingStage != null;
 
   @override
   void dispose() {
+    _fileSearch.dispose();
     _draftSearch.dispose();
     super.dispose();
   }
 
   bool _matchesPerson(Person p, String? bedId) {
+    if (draftCamp != null && p.camp != draftCamp) return false;
+    if (draftShift != null && p.shift != draftShift) return false;
     final ql = draftQuery.toLowerCase();
     if (ql.isEmpty) return true;
     return p.id.toLowerCase().contains(ql) ||
@@ -39,16 +61,126 @@ class _ImportPageState extends State<ImportPage> {
         (bedId?.toLowerCase().contains(ql) ?? false);
   }
 
+  bool _matchesRow(RotationRow r) {
+    if (fileCamp != null && r.camp != fileCamp) return false;
+    if (fileShift != null && r.shift != fileShift) return false;
+    final ql = fileQuery.toLowerCase();
+    if (ql.isEmpty) return true;
+    return r.tab.toLowerCase().contains(ql) ||
+        r.name.toLowerCase().contains(ql) ||
+        r.dept.toLowerCase().contains(ql) ||
+        r.position.toLowerCase().contains(ql) ||
+        r.shift.toLowerCase().contains(ql) ||
+        r.camp.toLowerCase().contains(ql) ||
+        r.note.toLowerCase().contains(ql);
+  }
+
+  bool _matchesIssue(ImportIssue issue) {
+    final ql = fileQuery.toLowerCase();
+    if (ql.isEmpty) return true;
+    return issue.sheet.toLowerCase().contains(ql) ||
+        issue.text.toLowerCase().contains(ql) ||
+        issue.line.toString().contains(ql);
+  }
+
   Future<void> _pick(AdminStore s) async {
-    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx']);
-    final f = files.firstOrNull;
-    if (f == null) return;
+    if (_isBusy) return;
+    setState(() {
+      _loadingStage = 'Открываем диалог выбора файла…';
+      _loadingFile = null;
+      error = null;
+    });
     try {
-      s.importBytes(await f.readAsBytes(), f.name);
-      setState(() => error = null);
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+      );
+      final f = files.firstOrNull;
+      if (f == null) {
+        if (mounted) setState(() => _loadingStage = null);
+        return;
+      }
+      setState(() {
+        _loadingStage = 'Читаем и проверяем листы «Заезд» и «Выезд»…';
+        _loadingFile = f.name;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      final bytes = await f.readAsBytes();
+      if (!mounted) return;
+      s.importBytes(bytes, f.name);
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        error = null;
+        fileTab = _FileTab.arrivals;
+      });
     } catch (e) {
-      setState(() => error = 'Файл не читается как Excel (.xlsx): $e');
+      if (!mounted) return;
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        error = 'Файл не читается как Excel (.xlsx): $e';
+      });
     }
+  }
+
+  Future<void> _importDemo(AdminStore s, String fileName) async {
+    if (_isBusy) return;
+    setState(() {
+      _loadingStage = 'Загружаем и проверяем список пересменки…';
+      _loadingFile = fileName;
+      error = null;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    if (!mounted) return;
+    try {
+      s.importDemo(fileName);
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        fileTab = _FileTab.arrivals;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingStage = null;
+        _loadingFile = null;
+        error = 'Ошибка при разборе $fileName: $e';
+      });
+    }
+  }
+
+  Future<void> _runAllocation(AdminStore s) async {
+    if (_isBusy) return;
+    setState(() {
+      _loadingStage = 'Рассчитываем расселение по правилам лагеря…';
+      _loadingFile = s.imported?.fileName;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 240));
+    if (!mounted) return;
+    s.runAllocation();
+    setState(() {
+      _loadingStage = null;
+      _loadingFile = null;
+    });
+  }
+
+  void _resetFileFilters() {
+    _fileSearch.clear();
+    setState(() {
+      fileQuery = '';
+      fileCamp = null;
+      fileShift = null;
+    });
+  }
+
+  void _resetDraftFilters() {
+    _draftSearch.clear();
+    setState(() {
+      draftQuery = '';
+      draftCamp = null;
+      draftShift = null;
+    });
   }
 
   @override
@@ -64,30 +196,74 @@ class _ImportPageState extends State<ImportPage> {
           ? 'Загрузите список отдела кадров: лист «Заезд» и лист «Выезд». Колонки найдём сами.'
           : '${list.fileName} · пересменка ${dmy(list.date)}',
       actions: [
-        if (list != null) Btn('Другой файл', kind: BtnKind.ghost, icon: Icons.close, onPressed: s.clearImport),
+        if (list != null)
+          Btn(
+            'Другой файл',
+            kind: BtnKind.ghost,
+            icon: Icons.close,
+            onPressed: _isBusy ? null : s.clearImport,
+          ),
         if (list != null && draft == null)
-          Btn('Запустить расселение',
-              icon: Icons.play_arrow_outlined, kind: BtnKind.primary, onPressed: list.blocked ? null : s.runAllocation),
+          Btn(
+            'Запустить расселение',
+            icon: Icons.play_arrow_outlined,
+            kind: BtnKind.primary,
+            onPressed: (_isBusy || list.blocked) ? null : () => _runAllocation(s),
+          ),
         if (draft != null)
-          Btn('Подтвердить расселение', icon: Icons.check, kind: BtnKind.primary, onPressed: () {
-            s.confirmDraft();
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('Расселение подтверждено. Вахтовики видят комнату в приложении.')));
-            context.go('/admin');
-          }),
+          Btn(
+            'Подтвердить расселение',
+            icon: Icons.check,
+            kind: BtnKind.primary,
+            onPressed: _isBusy
+                ? null
+                : () {
+                    s.confirmDraft();
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Расселение подтверждено. Вахтовики видят комнату в приложении.')));
+                    context.go('/admin');
+                  },
+          ),
       ],
       children: [
+        if (_loadingStage != null) ...[
+          _LoaderBanner(stage: _loadingStage!, fileName: _loadingFile),
+          const SizedBox(height: 24),
+        ],
         if (error != null) ...[
           Callout(color: AA.avariya, title: 'Ошибка файла', text: error!),
           const SizedBox(height: 24),
         ],
-        if (list == null) _Upload(onPick: () => _pick(s)),
-        if (list != null) _Quality(list: list),
+        if (list == null)
+          _Upload(
+            busy: _isBusy,
+            onPick: () => _pick(s),
+            onDemoTap: (f) => _importDemo(s, f),
+          ),
+        if (list != null) ...[
+          _Quality(list: list),
+          const SizedBox(height: 36),
+          _UploadedRowsSection(
+            list: list,
+            tab: fileTab,
+            query: fileQuery,
+            camp: fileCamp,
+            shift: fileShift,
+            searchController: _fileSearch,
+            matchesRow: _matchesRow,
+            matchesIssue: _matchesIssue,
+            onTabChanged: (t) => setState(() => fileTab = t),
+            onQueryChanged: (q) => setState(() => fileQuery = q),
+            onCampChanged: (c) => setState(() => fileCamp = c),
+            onShiftChanged: (sh) => setState(() => fileShift = sh),
+            onReset: _resetFileFilters,
+          ),
+        ],
         if (draft != null) ...[
           const SizedBox(height: 40),
           Rule('Черновик расселения ${dmy(draft.date)}'),
           Wrap(
-            spacing: 16,
+            spacing: 12,
             runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
@@ -103,12 +279,12 @@ class _ImportPageState extends State<ImportPage> {
                 onChanged: (t) => setState(() => tab = t),
               ),
               SizedBox(
-                width: 320,
+                width: 300,
                 child: TextField(
                   controller: _draftSearch,
                   onChanged: (v) => setState(() => draftQuery = v.trim()),
                   decoration: InputDecoration(
-                    hintText: 'Фильтр по таб. №, ФИО, отделу или кровати',
+                    hintText: 'Таб. №, ФИО, отдел или кровать',
                     prefixIcon: const Icon(Icons.search, color: AA.gray),
                     suffixIcon: draftQuery.isEmpty
                         ? null
@@ -122,6 +298,26 @@ class _ImportPageState extends State<ImportPage> {
                   ),
                 ),
               ),
+              Segments<String?>(
+                values: const [null, kPioneer, kCamp2700],
+                value: draftCamp,
+                label: (v) => v == null ? 'Все лагеря' : campShort(v),
+                onChanged: (v) => setState(() => draftCamp = v),
+              ),
+              Segments<String?>(
+                values: const [null, 'Дневная', 'Ночная'],
+                value: draftShift,
+                label: (v) => v ?? 'Все смены',
+                onChanged: (v) => setState(() => draftShift = v),
+              ),
+              if (draftQuery.isNotEmpty || draftCamp != null || draftShift != null)
+                Btn(
+                  'Сбросить',
+                  small: true,
+                  kind: BtnKind.ghost,
+                  icon: Icons.filter_alt_off_outlined,
+                  onPressed: _resetDraftFilters,
+                ),
             ],
           ),
           const SizedBox(height: 20),
@@ -166,71 +362,159 @@ class _ImportPageState extends State<ImportPage> {
   }
 }
 
-class _Upload extends StatelessWidget {
-  const _Upload({required this.onPick});
+class _LoaderBanner extends StatelessWidget {
+  const _LoaderBanner({required this.stage, this.fileName});
 
+  final String stage;
+  final String? fileName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AA.gray100,
+        borderRadius: BorderRadius.circular(AA.rCard),
+        border: Border.all(color: AA.orange, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.4, color: AA.orange),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      stage,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: AA.black),
+                    ),
+                    if (fileName != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Файл: $fileName',
+                        style: const TextStyle(fontSize: 13, color: AA.gray),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: const LinearProgressIndicator(
+              minHeight: 5,
+              backgroundColor: AA.gray200,
+              color: AA.orange,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Upload extends StatelessWidget {
+  const _Upload({
+    required this.busy,
+    required this.onPick,
+    required this.onDemoTap,
+  });
+
+  final bool busy;
   final VoidCallback onPick;
+  final ValueChanged<String> onDemoTap;
 
   @override
   Widget build(BuildContext context) {
     final s = context.admin;
     final byFile = {for (final f in s.forecast) f.result.fileName: f.result};
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(
-        flex: 5,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Rule('Загрузка файла'),
-          Container(
-            height: 460,
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            decoration: BoxDecoration(
-              color: AA.gray100,
-              borderRadius: BorderRadius.circular(AA.rCard),
-              border: Border.all(color: AA.gray300, width: 1.2),
-            ),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.upload_file_outlined, size: 48, color: AA.darkGray),
-              const SizedBox(height: 16),
-              const Text(
-                'Список на вахту из отдела кадров',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w400),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Excel .xlsx · листы «Заезд» и «Выезд» · порядок колонок любой',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: AA.gray),
-              ),
-              const SizedBox(height: 24),
-              Btn('Выбрать файл Excel', icon: Icons.folder_open_outlined, kind: BtnKind.primary, onPressed: onPick),
-            ]),
+
+    final dropZone = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Rule('Загрузка файла'),
+      Container(
+        height: 460,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          color: AA.gray100,
+          borderRadius: BorderRadius.circular(AA.rCard),
+          border: Border.all(color: AA.gray300, width: 1.2),
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.upload_file_outlined, size: 48, color: AA.darkGray),
+          const SizedBox(height: 16),
+          const Text(
+            'Список на вахту из отдела кадров',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w400),
           ),
-        ]),
-      ),
-      const SizedBox(width: 24),
-      Expanded(
-        flex: 6,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Rule('Списки кейса · что внутри каждого файла'),
-          Container(
-            constraints: const BoxConstraints(maxHeight: 460),
-            decoration: BoxDecoration(border: Border.all(color: AA.gray200), borderRadius: BorderRadius.circular(AA.rCard)),
-            clipBehavior: Clip.antiAlias,
-            child: ListView(shrinkWrap: true, children: [
-              for (final f in s.demoFileNames)
-                _FileRow(
-                  fileName: f,
-                  applied: _isApplied(s, f),
-                  forecast: byFile[f],
-                  onTap: () => s.importDemo(f),
-                ),
-            ]),
+          const SizedBox(height: 8),
+          const Text(
+            'Excel .xlsx · листы «Заезд» и «Выезд» · порядок колонок любой',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, color: AA.gray),
+          ),
+          const SizedBox(height: 24),
+          Btn(
+            busy ? 'Загрузка…' : 'Выбрать файл Excel',
+            icon: Icons.folder_open_outlined,
+            kind: BtnKind.primary,
+            onPressed: busy ? null : onPick,
           ),
         ]),
       ),
     ]);
+
+    final demoList = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Rule('Списки кейса · что внутри каждого файла'),
+      Container(
+        constraints: const BoxConstraints(maxHeight: 460),
+        decoration: BoxDecoration(border: Border.all(color: AA.gray200), borderRadius: BorderRadius.circular(AA.rCard)),
+        clipBehavior: Clip.antiAlias,
+        child: ListView(shrinkWrap: true, children: [
+          for (final f in s.demoFileNames)
+            _FileRow(
+              fileName: f,
+              applied: _isApplied(s, f),
+              forecast: byFile[f],
+              onTap: busy ? () {} : () => onDemoTap(f),
+            ),
+        ]),
+      ),
+    ]);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 920) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              dropZone,
+              const SizedBox(height: 28),
+              demoList,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 5, child: dropZone),
+            const SizedBox(width: 24),
+            Expanded(flex: 6, child: demoList),
+          ],
+        );
+      },
+    );
   }
 
   static bool _isApplied(AdminStore s, String f) {
@@ -335,9 +619,9 @@ class _Quality extends StatelessWidget {
         ),
         const SizedBox(height: 24),
       ],
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final colsBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Rule('Распознанные колонки'),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final e in list.columns.entries)
@@ -351,11 +635,9 @@ class _Quality extends StatelessWidget {
                   ]),
                 ),
             ]),
-          ]),
-        ),
-        const SizedBox(width: 24),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ]);
+
+          final checkBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Rule('Проверка данных'),
             if (list.issues.isEmpty)
               const Callout(
@@ -379,10 +661,210 @@ class _Quality extends StatelessWidget {
               ),
             if (list.issues.length > 8)
               Text('и ещё ${list.issues.length - 8}', style: const TextStyle(fontSize: 14, color: AA.gray)),
-          ]),
-        ),
-      ]),
+          ]);
+
+          if (constraints.maxWidth < 860) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                colsBlock,
+                const SizedBox(height: 24),
+                checkBlock,
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: colsBlock),
+              const SizedBox(width: 24),
+              Expanded(child: checkBlock),
+            ],
+          );
+        },
+      ),
     ]);
+  }
+}
+
+class _UploadedRowsSection extends StatelessWidget {
+  const _UploadedRowsSection({
+    required this.list,
+    required this.tab,
+    required this.query,
+    required this.camp,
+    required this.shift,
+    required this.searchController,
+    required this.matchesRow,
+    required this.matchesIssue,
+    required this.onTabChanged,
+    required this.onQueryChanged,
+    required this.onCampChanged,
+    required this.onShiftChanged,
+    required this.onReset,
+  });
+
+  final RotationList list;
+  final _FileTab tab;
+  final String query;
+  final String? camp;
+  final String? shift;
+  final TextEditingController searchController;
+  final bool Function(RotationRow) matchesRow;
+  final bool Function(ImportIssue) matchesIssue;
+  final ValueChanged<_FileTab> onTabChanged;
+  final ValueChanged<String> onQueryChanged;
+  final ValueChanged<String?> onCampChanged;
+  final ValueChanged<String?> onShiftChanged;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final newcomersList = list.arrivals.where((r) => r.isNew).toList();
+    final filteredRows = switch (tab) {
+      _FileTab.arrivals => list.arrivals.where(matchesRow).toList(),
+      _FileTab.departures => list.departures.where(matchesRow).toList(),
+      _FileTab.newcomers => newcomersList.where(matchesRow).toList(),
+      _FileTab.issues => const <RotationRow>[],
+    };
+    final filteredIssues = tab == _FileTab.issues
+        ? list.issues.where(matchesIssue).toList()
+        : const <ImportIssue>[];
+    final hasFilters = query.isNotEmpty || camp != null || shift != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Rule(
+          'Содержимое загруженного файла',
+          trailing: Text(
+            tab == _FileTab.issues
+                ? 'Показано ${filteredIssues.length} из ${list.issues.length}'
+                : 'Показано ${filteredRows.length}',
+            style: const TextStyle(fontSize: 13, color: AA.gray, fontFeatures: AA.tnum),
+          ),
+        ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Segments<_FileTab>(
+              values: _FileTab.values,
+              value: tab,
+              label: (t) => switch (t) {
+                _FileTab.arrivals => 'Заезд · ${list.arrivals.length}',
+                _FileTab.departures => 'Выезд · ${list.departures.length}',
+                _FileTab.newcomers => 'Новые · ${newcomersList.length}',
+                _FileTab.issues => 'Замечания · ${list.issues.length}',
+              },
+              onChanged: onTabChanged,
+            ),
+            SizedBox(
+              width: 300,
+              child: TextField(
+                controller: searchController,
+                onChanged: (v) => onQueryChanged(v.trim()),
+                decoration: InputDecoration(
+                  hintText: tab == _FileTab.issues
+                      ? 'Поиск по листу, строке или тексту'
+                      : 'Таб. №, ФИО, отдел или примечание',
+                  prefixIcon: const Icon(Icons.search, color: AA.gray),
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          onPressed: () {
+                            searchController.clear();
+                            onQueryChanged('');
+                          },
+                          icon: const Icon(Icons.close, size: 18, color: AA.gray),
+                        ),
+                ),
+              ),
+            ),
+            if (tab != _FileTab.issues) ...[
+              Segments<String?>(
+                values: const [null, kPioneer, kCamp2700],
+                value: camp,
+                label: (v) => v == null ? 'Все лагеря' : campShort(v),
+                onChanged: onCampChanged,
+              ),
+              Segments<String?>(
+                values: const [null, 'Дневная', 'Ночная'],
+                value: shift,
+                label: (v) => v ?? 'Все смены',
+                onChanged: onShiftChanged,
+              ),
+            ],
+            if (hasFilters)
+              Btn(
+                'Сбросить',
+                small: true,
+                kind: BtnKind.ghost,
+                icon: Icons.filter_alt_off_outlined,
+                onPressed: onReset,
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (tab == _FileTab.issues)
+          filteredIssues.isEmpty
+              ? const _Empty('Замечаний по фильтру не найдено')
+              : SimpleTable(
+                  columns: const ['Уровень', 'Лист', 'Строка', 'Описание'],
+                  flex: const [2, 2, 1, 6],
+                  rows: [
+                    for (final i in filteredIssues.take(50))
+                      [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Tag(
+                            i.level == IssueLevel.block ? 'Ошибка' : 'Предупреждение',
+                            color: i.level == IssueLevel.block ? AA.avariya : AA.orange,
+                            filled: i.level == IssueLevel.block,
+                          ),
+                        ),
+                        Cell(i.sheet),
+                        Cell('${i.line}', number: true),
+                        Cell(i.text),
+                      ],
+                  ],
+                )
+        else if (filteredRows.isEmpty)
+          const Panel(
+            child: Text(
+              'По выбранным фильтрам записей нет.',
+              style: TextStyle(fontSize: 15, color: AA.gray),
+            ),
+          )
+        else ...[
+          SimpleTable(
+            columns: const ['Таб. №', 'ФИО', 'Подразделение', 'Смена', 'Лагерь', 'Примечание'],
+            flex: const [1, 3, 3, 2, 2, 2],
+            rows: [
+              for (final r in filteredRows.take(50))
+                [
+                  Cell(r.tab, number: true),
+                  Cell(r.name, strong: true, sub: r.isNew ? 'новый' : null),
+                  Cell(r.dept, sub: r.position.isEmpty ? null : r.position),
+                  Cell(r.shift),
+                  Cell(campShort(r.camp)),
+                  Cell(r.note.isEmpty ? '—' : r.note, color: r.note.isEmpty ? AA.gray : AA.black),
+                ],
+            ],
+          ),
+          if (filteredRows.length > 50)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                'Показаны первые 50 записей из ${filteredRows.length}. Уточните фильтр для быстрого поиска.',
+                style: const TextStyle(fontSize: 13, color: AA.gray),
+              ),
+            ),
+        ],
+      ],
+    );
   }
 }
 
