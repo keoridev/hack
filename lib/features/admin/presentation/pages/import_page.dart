@@ -611,6 +611,16 @@ class _FileRow extends StatelessWidget {
   }
 }
 
+String _rotWord(int n) {
+  final m10 = n % 10, m100 = n % 100;
+  final w = m10 == 1 && m100 != 11
+      ? 'пересменку'
+      : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14))
+          ? 'пересменки'
+          : 'пересменок';
+  return '$n $w';
+}
+
 String _sexLabel(String? v) => switch (v) {
       'М' => 'Мужчины',
       'Ж' => 'Женщины',
@@ -638,6 +648,12 @@ class _Quality extends StatelessWidget {
     final found = list.columns.values.toSet().length;
     final need = fieldTitles.length;
     final ok = blocks.isEmpty;
+    final shortage = s.forecast
+            .where((f) => f.result.date == list.date)
+            .firstOrNull
+            ?.result
+            .noPlace ??
+        const <NoPlace>[];
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _Steps(step: draft == null ? 1 : 2),
@@ -685,7 +701,7 @@ class _Quality extends StatelessWidget {
           note: 'своей кровати ещё нет, подберём',
         ),
         Kpi(
-          label: 'Замечания',
+          label: 'Замечания к файлу',
           value: '${list.issues.length}',
           color: blocks.isNotEmpty ? AA.avariya : null,
           note: list.issues.isEmpty
@@ -694,20 +710,23 @@ class _Quality extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 20),
-      Panel(
-        child: Wrap(spacing: 40, runSpacing: 16, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          const Text('КАК МЫ ПРОЧИТАЛИ ФАЙЛ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1, color: AA.orange)),
-          _Stat('$found из $need', 'колонок найдено', good: found >= need - 1),
-          _Stat('$okRows из $totalRows', 'строк без замечаний', good: okRows == totalRows),
-          _Stat('${list.arrivals.length + list.departures.length}', 'человек в двух листах'),
-          _ColumnsToggle(list: list),
-        ]),
-      ),
+      _Checks(list: list, found: found, need: need, okRows: okRows, totalRows: totalRows),
+      if (draft == null && shortage.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        Callout(
+          color: AA.avariya,
+          icon: Icons.bed_outlined,
+          title: 'Файл без ошибок, но кроватей не хватит: ${shortage.length} чел.',
+          text: 'Это не ошибка в файле, а нехватка мест в лагере на ${dm(list.date)}: '
+              '${shortage.map((n) => '${n.person.name} (${n.person.id}, ${campShort(n.person.camp)}, ${n.person.shift.toLowerCase()} смена)').join(', ')}. '
+              'Запустите расселение: покажем причину и варианты решения.',
+        ),
+      ],
       if (skipped.isNotEmpty) ...[
         const SizedBox(height: 20),
         Callout(
-          title: 'Сначала учтём ещё ${skipped.length} пересменок',
-          text: '${skipped.map((f) => dm(parseDate(f)!)).join(', ')} ещё не подтверждены. '
+          title: 'Сначала учтём ещё ${_rotWord(skipped.length)}',
+          text: '${skipped.map((f) => dm(parseDate(f)!)).join(', ')}: ещё не подтверждены. '
               'Мы посчитаем их заранее, чтобы черновик был на реальное состояние на ${dm(list.date)}.',
         ),
       ],
@@ -733,23 +752,70 @@ class _Quality extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.value, this.label, {this.good});
+class _Checks extends StatelessWidget {
+  const _Checks({required this.list, required this.found, required this.need, required this.okRows, required this.totalRows});
 
-  final String value;
-  final String label;
-  final bool? good;
+  final RotationList list;
+  final int found;
+  final int need;
+  final int okRows;
+  final int totalRows;
 
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        if (good != null) ...[
-          Icon(good! ? Icons.check_circle_outline : Icons.warning_amber_rounded, size: 20, color: good! ? AA.norma : AA.orange),
-          const SizedBox(width: 8),
-        ],
-        Text(value, style: AA.number(22)),
-        const SizedBox(width: 8),
-        Text(label, style: const TextStyle(fontSize: 15, color: AA.gray)),
+  Widget build(BuildContext context) {
+    final checks = <(IssueCode, String, String)>[
+      (IssueCode.columns, 'Колонки найдены', '$found из $need'),
+      (IssueCode.tab, 'Табельные номера без пропусков', 'верно'),
+      (IssueCode.fields, 'Пол, смена и лагерь распознаны', 'верно'),
+      (IssueCode.directory, 'Совпадают со справочником сотрудников', 'верно'),
+      (IssueCode.interval, 'Дата выезда позже даты заезда', 'верно'),
+      (IssueCode.date, 'В файле одна пересменка', dm(list.date)),
+    ];
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 16, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('ЧТО МЫ ПРОВЕРИЛИ В ФАЙЛЕ', style: AA.label()),
+          Text('$okRows из $totalRows строк без замечаний', style: const TextStyle(fontSize: 15, color: AA.gray)),
+          _ColumnsToggle(list: list),
+        ]),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, c) => Wrap(spacing: 32, runSpacing: 14, children: [
+            for (final (code, title, okText) in checks)
+              SizedBox(
+                width: c.maxWidth < 420 ? c.maxWidth : 420,
+                child: _CheckLine(list: list, code: code, title: title, okText: okText),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _CheckLine extends StatelessWidget {
+  const _CheckLine({required this.list, required this.code, required this.title, required this.okText});
+
+  final RotationList list;
+  final IssueCode code;
+  final String title;
+  final String okText;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = list.issues.where((i) => i.code == code).toList();
+    final block = mine.any((i) => i.level == IssueLevel.block);
+    final color = mine.isEmpty ? AA.norma : (block ? AA.avariya : AA.orange);
+    return Row(children: [
+        Icon(mine.isEmpty ? Icons.check_circle : (block ? Icons.cancel : Icons.error), size: 22, color: color),
+        const SizedBox(width: 10),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 16))),
+        Text(
+          mine.isEmpty ? okText : '${mine.length} ${block ? 'ошибок' : 'замечаний'}',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: mine.isEmpty ? AA.black : color),
+        ),
       ]);
+  }
 }
 
 class _ColumnsToggle extends StatefulWidget {

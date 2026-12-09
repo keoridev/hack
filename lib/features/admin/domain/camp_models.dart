@@ -142,9 +142,13 @@ class RotationRow {
 
 enum IssueLevel { block, warn }
 
-class ImportIssue {
-  const ImportIssue(this.level, this.sheet, this.line, this.text);
+/// Which check found the issue: the import screen shows one line per check.
+enum IssueCode { columns, tab, fields, directory, interval, date, other }
 
+class ImportIssue {
+  const ImportIssue(this.level, this.sheet, this.line, this.text, {this.code = IssueCode.other});
+
+  final IssueCode code;
   final IssueLevel level;
   final String sheet;
   final int line;

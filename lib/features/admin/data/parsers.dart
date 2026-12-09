@@ -98,7 +98,7 @@ RotationList parseRotationXlsx(
       departures: [],
       columns: {},
       issues: [
-        const ImportIssue(IssueLevel.block, '—', 0, 'Файл больше 5 МБ: это не список пересменки, проверьте, тот ли файл выбран'),
+        const ImportIssue(IssueLevel.block, '—', 0, 'Файл больше 5 МБ: это не список пересменки, проверьте, тот ли файл выбран', code: IssueCode.other),
       ],
     );
   }
@@ -142,8 +142,7 @@ RotationList parseRotationXlsx(
             IssueLevel.block,
             sheetName,
             0,
-            'Не найдена строка заголовков с колонкой «Таб. №»',
-          ),
+            'Не найдена строка заголовков с колонкой «Таб. №»', code: IssueCode.columns),
         );
       }
       continue;
@@ -176,8 +175,7 @@ RotationList parseRotationXlsx(
             IssueLevel.block,
             sheetName,
             headerAt + 1,
-            'Нет колонки «${fieldTitles[need]}»',
-          ),
+            'Нет колонки «${fieldTitles[need]}»', code: IssueCode.columns),
         );
       }
     }
@@ -211,8 +209,7 @@ RotationList parseRotationXlsx(
             IssueLevel.block,
             sheetName,
             line,
-            'Пустой табельный номер (${row.name})',
-          ),
+            'Пустой табельный номер (${row.name})', code: IssueCode.tab),
         );
         continue;
       }
@@ -222,8 +219,7 @@ RotationList parseRotationXlsx(
             IssueLevel.block,
             sheetName,
             line,
-            'Повтор табельного номера $tab',
-          ),
+            'Повтор табельного номера $tab', code: IssueCode.tab),
         );
         continue;
       }
@@ -235,8 +231,7 @@ RotationList parseRotationXlsx(
             IssueLevel.block,
             sheetName,
             line,
-            '$tab ${row.name}: дата выезда ${_dm(to)} не позже даты заезда ${_dm(from)}',
-          ),
+            '$tab ${row.name}: дата выезда ${_dm(to)} не позже даты заезда ${_dm(from)}', code: IssueCode.interval),
         );
         continue;
       }
@@ -257,8 +252,7 @@ RotationList parseRotationXlsx(
               line,
               known != null
                   ? '$tab ${row.name}: «${fieldTitles[f]}» — $what, взяли из справочника'
-                  : '$tab ${row.name}: «${fieldTitles[f]}» — $what. Человек попадёт в «Без места» до уточнения',
-            ),
+                  : '$tab ${row.name}: «${fieldTitles[f]}» — $what. Человек попадёт в «Без места» до уточнения', code: IssueCode.fields),
           );
         }
       }
@@ -268,8 +262,7 @@ RotationList parseRotationXlsx(
             IssueLevel.warn,
             sheetName,
             line,
-            '$tab ${row.name}: нет в справочнике сотрудников, будет заселён как новый',
-          ),
+            '$tab ${row.name}: нет в справочнике сотрудников, будет заселён как новый', code: IssueCode.directory),
         );
       }
       if (known != null && !known.isNew) {
@@ -279,8 +272,7 @@ RotationList parseRotationXlsx(
               IssueLevel.warn,
               sheetName,
               line,
-              '$tab: ФИО в файле «${row.name}», в справочнике «${known.name}»',
-            ),
+              '$tab: ФИО в файле «${row.name}», в справочнике «${known.name}»', code: IssueCode.directory),
           );
         }
         if (row.sex.isNotEmpty && known.sex != row.sex) {
@@ -289,8 +281,7 @@ RotationList parseRotationXlsx(
               IssueLevel.warn,
               sheetName,
               line,
-              '$tab ${row.name}: пол в файле «${row.sex}», в справочнике «${known.sex}»',
-            ),
+              '$tab ${row.name}: пол в файле «${row.sex}», в справочнике «${known.sex}»', code: IssueCode.directory),
           );
         }
         if (row.shift.isNotEmpty && known.shift != row.shift) {
@@ -299,8 +290,7 @@ RotationList parseRotationXlsx(
               IssueLevel.warn,
               sheetName,
               line,
-              '$tab ${row.name}: смена в файле «${row.shift}», в справочнике «${known.shift}»',
-            ),
+              '$tab ${row.name}: смена в файле «${row.shift}», в справочнике «${known.shift}»', code: IssueCode.directory),
           );
         }
         if (row.camp.isNotEmpty && known.camp != row.camp) {
@@ -309,8 +299,7 @@ RotationList parseRotationXlsx(
               IssueLevel.warn,
               sheetName,
               line,
-              '$tab ${row.name}: лагерь в файле «${row.camp}», в справочнике «${known.camp}»',
-            ),
+              '$tab ${row.name}: лагерь в файле «${row.camp}», в справочнике «${known.camp}»', code: IssueCode.directory),
           );
         }
       }
@@ -320,8 +309,7 @@ RotationList parseRotationXlsx(
             IssueLevel.warn,
             sheetName,
             line,
-            '$tab ${row.name}: нет даты выезда, поставим +15 дней',
-          ),
+            '$tab ${row.name}: нет даты выезда, поставим +15 дней', code: IssueCode.interval),
         );
       }
       (isOut ? departures : arrivals).add(row);
@@ -338,8 +326,7 @@ RotationList parseRotationXlsx(
           IssueLevel.warn,
           '—',
           0,
-          'В заголовке дата ${_dm(date)}, а в строках ${_dm(dataDate)}: считаем пересменку на ${_dm(dataDate)}',
-        ),
+          'В заголовке дата ${_dm(date)}, а в строках ${_dm(dataDate)}: считаем пересменку на ${_dm(dataDate)}', code: IssueCode.date),
       );
     }
     date = dataDate;
@@ -353,8 +340,7 @@ RotationList parseRotationXlsx(
         IssueLevel.block,
         '—',
         0,
-        'Не удалось определить дату пересменки',
-      ),
+        'Не удалось определить дату пересменки', code: IssueCode.date),
     );
   }
   if (arrivals.isEmpty && departures.isEmpty) {
@@ -363,8 +349,7 @@ RotationList parseRotationXlsx(
         IssueLevel.block,
         '—',
         0,
-        'В файле нет листов «Заезд» / «Выезд» со списками',
-      ),
+        'В файле нет листов «Заезд» / «Выезд» со списками', code: IssueCode.columns),
     );
   }
   return RotationList(
@@ -424,8 +409,7 @@ DateTime? _rotationDate(
         out ? 'Выезд' : 'Заезд',
         r.line,
         '${r.tab} ${r.name}: дата ${out ? 'выезда' : 'заезда'} ${_dm(d)}, а у остальных ${_dm(main)}. '
-            'В одном файле только одна пересменка',
-      ),
+            'В одном файле только одна пересменка', code: IssueCode.date),
     );
   }
   return main;

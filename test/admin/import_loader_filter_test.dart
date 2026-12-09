@@ -41,6 +41,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Uploaded rows section and filter controls should be visible.
+    await tester.scrollUntilVisible(find.text('СОДЕРЖИМОЕ ЗАГРУЖЕННОГО ФАЙЛА'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('СОДЕРЖИМОЕ ЗАГРУЖЕННОГО ФАЙЛА'), findsOneWidget);
     expect(find.text('Все лагеря'), findsOneWidget);
     expect(find.text('Все смены'), findsOneWidget);
