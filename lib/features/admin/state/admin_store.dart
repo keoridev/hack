@@ -282,10 +282,12 @@ class AdminStore extends ChangeNotifier {
       ..addAll(_draftExtra)
       ..addAll(d.newPeople);
     appliedUntil = d.date;
+    final codes = issueCodesForSettled([...d.returned, ...d.placed].map((x) => x.person));
     log.add(LogEntry(DateTime.now(), kAdminUser,
         'Подтверждено расселение ${_dmy(d.date)}: на свою кровать ${d.returned.length}, '
         'алгоритмом ${d.placed.length}, без места ${d.noPlace.length}, выехали ${d.departed.length}. '
-        'Вахтовики видят комнату в приложении.'));
+        'Вахтовики видят комнату в приложении.'
+        '${codes > 0 ? ' Коды доступа подготовлены автоматически: $codes.' : ''}'));
     imported = null;
     draft = null;
     _changed();
@@ -428,6 +430,36 @@ class AdminStore extends ChangeNotifier {
     ));
     _changed();
     return code;
+  }
+
+  /// Codes that wait for the worker to scan them.
+  List<ActivationCode> get pendingCodes {
+    final now = DateTime.now();
+    return activationCodes.values.where((c) => c.isValidAt(now)).toList()..sort((a, b) => a.fullName.compareTo(b.fullName));
+  }
+
+  /// Settlement already knows who arrives, so access is prepared in the same step:
+  /// everyone without a working PIN or a live code gets a one-time code. Nobody is
+  /// issued one by hand. Returns how many were created.
+  int issueCodesForSettled(Iterable<Person> settled) {
+    final now = DateTime.now();
+    var n = 0;
+    for (final p in settled) {
+      if (p.isGuest || pins.containsKey(p.id) || activeCodeFor(p.id) != null) continue;
+      activationCodes[p.id] = ActivationCode(
+        code: ActivationCode.generateShortCode(_rnd),
+        tabNo: p.id,
+        fullName: p.name,
+        dept: p.dept,
+        camp: p.camp,
+        shift: p.shift,
+        issuedAt: now,
+        expiresAt: now.add(const Duration(hours: 24)),
+      );
+      n++;
+    }
+    if (n > 0) _saveActivationCodes();
+    return n;
   }
 
   /// Completes activation after the worker scans the QR and chooses their own 4-digit PIN.

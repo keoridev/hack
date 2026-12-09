@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  autoIssueTest();
   test('One-time QR activation code works end-to-end and cannot be reused', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
@@ -105,5 +106,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Активен'), findsWidgets);
+  });
+}
+
+void autoIssueTest() {
+  test('Confirming a settlement prepares access codes for everyone settled, nobody by hand', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final admin = AdminStore(prefs);
+    await admin.load();
+    // One worker already has a PIN: must not get a code.
+    admin.issuePin('1116');
+
+    admin.importDemo('Вахта_2027-01-19.xlsx');
+    admin.runAllocation();
+    final d = admin.draft!;
+    final settled = [...d.returned, ...d.placed].map((x) => x.person.id).toSet();
+    expect(settled, isNotEmpty);
+    expect(admin.pendingCodes, isEmpty);
+
+    admin.confirmDraft();
+    final waiting = admin.pendingCodes.map((c) => c.tabNo).toSet();
+    expect(waiting, settled.where((t) => t != '1116').toSet());
+    expect(waiting.contains('1116'), isFalse);
+    // Nothing for people without a bed.
+    for (final n in d.noPlace) {
+      expect(waiting.contains(n.person.id), isFalse);
+    }
+    expect(admin.log.last.text, contains('Коды доступа подготовлены автоматически'));
   });
 }

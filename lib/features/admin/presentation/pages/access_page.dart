@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
+import 'package:app_base/features/admin/presentation/widgets/access_cards_dialog.dart';
 import 'package:app_base/features/admin/presentation/widgets/qr_access_dialog.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:flutter/material.dart';
 
-enum _Filter { all, none, active, blocked, onSite }
+enum _Filter { all, none, pending, active, blocked, onSite }
 
 class AccessPage extends StatefulWidget {
   const AccessPage({super.key});
@@ -46,6 +47,7 @@ class _AccessPageState extends State<AccessPage> {
             switch (filter) {
               _Filter.all => true,
               _Filter.none => s.pinStatus(p.id) == PinStatus.none,
+              _Filter.pending => s.activeCodeFor(p.id) != null && s.pinStatus(p.id) == PinStatus.none,
               _Filter.active => s.pinStatus(p.id) == PinStatus.active,
               _Filter.blocked => s.pinStatus(p.id) == PinStatus.blocked,
               _Filter.onSite =>
@@ -135,7 +137,7 @@ class _AccessPageState extends State<AccessPage> {
     return AdminListPage(
       title: 'Доступ и QR-активация',
       subtitle:
-          'Комендант выдаёт одноразовый QR и короткий код на 24 часа. Сотрудник сам придумывает свой ПИН.',
+          'Коды готовятся сами при подтверждении расселения. Вручную выдают только тем, кто потерял телефон. Сотрудник сам придумывает свой ПИН.',
       header: [
         KpiRow(
           children: [
@@ -205,12 +207,20 @@ class _AccessPageState extends State<AccessPage> {
               label: (v) => switch (v) {
                 _Filter.all => 'Все',
                 _Filter.none => 'Без ПИН',
+                _Filter.pending => 'Ждут QR · $pendingQr',
                 _Filter.active => 'Выдан',
                 _Filter.blocked => 'Заблокирован',
                 _Filter.onSite => 'На объекте без ПИН',
               },
               onChanged: (v) => setState(() => filter = v),
             ),
+            if (pendingQr > 0)
+              Btn(
+                'Карточки доступа · $pendingQr',
+                icon: Icons.qr_code_2,
+                kind: BtnKind.dark,
+                onPressed: () => unawaited(showDialog<void>(context: context, builder: (_) => AccessCardsDialog(store: s))),
+              ),
           ],
         ),
         const SizedBox(height: 20),
