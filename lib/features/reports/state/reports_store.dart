@@ -1,20 +1,29 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:app_base/features/reports/data/relay_server.dart' show kRelayPort;
+import 'package:app_base/features/reports/data/reports_backend.dart';
 import 'package:app_base/features/reports/domain/report.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Room reports over the camp Wi-Fi: phones post, the commandant's laptop
-/// hosts the relay and sees them within two seconds.
+/// Room reports. Cloud mode (Supabase) when the app is built with
+/// --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...,
+/// otherwise the laptop relay on the camp Wi-Fi.
 class ReportsStore extends ChangeNotifier {
-  ReportsStore([this._prefs]) : relay = _prefs?.getString(_key) ?? _defaultRelay();
+  ReportsStore([this._prefs, ReportsBackend? backend]) {
+    relay = _prefs?.getString(_key) ?? _defaultRelay();
+    this.backend = backend ?? _fromEnvironment() ?? RelayBackend(relay);
+  }
 
   static const _key = 'reports.relay';
   static const _env = String.fromEnvironment('RELAY');
+  static const _supaUrl = String.fromEnvironment('SUPABASE_URL');
+  static const _supaKey = String.fromEnvironment('SUPABASE_KEY');
+
+  static ReportsBackend? _fromEnvironment() =>
+      _supaUrl.isEmpty || _supaKey.isEmpty ? null : SupabaseBackend(url: _supaUrl, key: _supaKey);
 
   static String _defaultRelay() {
     if (_env.isNotEmpty) return _env;
@@ -24,9 +33,13 @@ class ReportsStore extends ChangeNotifier {
   }
 
   final SharedPreferences? _prefs;
+  late ReportsBackend backend;
+
+  /// True when reports live in Supabase: no laptop server, works from any network.
+  bool get cloud => backend is SupabaseBackend;
 
   /// «192.168.1.5:8787» as the commandant reads it from the admin screen.
-  String relay;
+  late String relay;
   List<Report> reports = [];
   bool online = false;
   bool _polled = false;
@@ -40,19 +53,14 @@ class ReportsStore extends ChangeNotifier {
 
   int get newCount => reports.where((r) => r.status == ReportStatus.sent).length;
 
-  Uri _uri(String path, [Map<String, String>? q]) {
-    final base = relay.contains('://') ? relay : 'http://$relay';
-    final b = Uri.parse(base);
-    return b.replace(path: path, queryParameters: q);
-  }
-
-  String photoUrl(String id) => _uri('/reports/$id/photo').toString();
-  String audioUrl(String id) => _uri('/reports/$id/audio').toString();
+  String photoUrl(String id) => backend.photoUrl(id);
+  String audioUrl(String id) => backend.audioUrl(id);
 
   Future<void> setRelay(String value) async {
     relay = value.trim().replaceAll(' ', '');
     if (!relay.contains(':') && relay.isNotEmpty) relay = '$relay:$kRelayPort';
     await _prefs?.setString(_key, relay);
+    if (!cloud) backend = RelayBackend(relay);
     _polled = false;
     notifyListeners();
     await refresh();
@@ -65,7 +73,7 @@ class ReportsStore extends ChangeNotifier {
     _timer?.cancel();
     _polled = false;
     unawaited(refresh());
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => refresh());
+    _timer = Timer.periodic(Duration(seconds: cloud ? 3 : 2), (_) => refresh());
   }
 
   void stopPolling() {
@@ -75,13 +83,7 @@ class ReportsStore extends ChangeNotifier {
 
   Future<void> refresh() async {
     try {
-      final res = await http
-          .get(_uri('/reports', _tab == null ? null : {'tab': _tab!}))
-          .timeout(const Duration(seconds: 3));
-      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-      final list = (jsonDecode(utf8.decode(res.bodyBytes)) as List)
-          .map((j) => Report.fromJson(j as Map<String, dynamic>))
-          .toList();
+      final list = await backend.list(tab: _tab);
       for (final r in list) {
         if (_seen.add(r.id) && _polled) _incoming.add(r);
       }
@@ -95,12 +97,7 @@ class ReportsStore extends ChangeNotifier {
   }
 
   Future<bool> ping() async {
-    try {
-      final res = await http.get(_uri('/ping')).timeout(const Duration(seconds: 3));
-      online = res.statusCode == 200;
-    } catch (_) {
-      online = false;
-    }
+    online = await backend.ping();
     notifyListeners();
     return online;
   }
@@ -117,24 +114,16 @@ class ReportsStore extends ChangeNotifier {
     int audioSeconds = 0,
   }) async {
     try {
-      final res = await http
-          .post(
-            _uri('/reports'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'tab': tab,
-              'name': name,
-              'place': place,
-              'category': category.name,
-              'text': text,
-              'audioSeconds': audioSeconds,
-              if (photo != null) 'photo': base64Encode(photo),
-              if (audio != null) 'audio': base64Encode(audio),
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode != 200) return 'Сервер ответил ${res.statusCode}';
-      final r = Report.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+      final r = await backend.create(
+        tab: tab,
+        name: name,
+        place: place,
+        category: category,
+        text: text,
+        photo: photo,
+        audio: audio,
+        audioSeconds: audioSeconds,
+      );
       _seen.add(r.id);
       reports = [r, ...reports];
       online = true;
@@ -143,19 +132,13 @@ class ReportsStore extends ChangeNotifier {
     } catch (e) {
       online = false;
       notifyListeners();
-      return 'Нет связи с комендантом ($relay)';
+      return cloud ? 'Не удалось отправить: нет интернета или облако недоступно' : 'Нет связи с комендантом ($relay)';
     }
   }
 
   Future<void> update(String id, {ReportStatus? status, String? answer}) async {
     try {
-      await http
-          .patch(
-            _uri('/reports/$id'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'status': ?status?.name, 'answer': ?answer}),
-          )
-          .timeout(const Duration(seconds: 5));
+      await backend.update(id, status: status, answer: answer);
     } catch (_) {}
     await refresh();
   }

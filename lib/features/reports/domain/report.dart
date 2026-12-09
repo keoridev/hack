@@ -26,7 +26,7 @@ class Report {
         place: j['place'] as String? ?? '',
         category: ReportCategory.values.firstWhere((c) => c.name == j['category'], orElse: () => ReportCategory.other),
         text: j['text'] as String? ?? '',
-        createdAt: DateTime.tryParse(j['createdAt'] as String? ?? '') ?? DateTime.now(),
+        createdAt: (DateTime.tryParse(j['createdAt'] as String? ?? '') ?? DateTime.now()).toLocal(),
         status: ReportStatus.values.firstWhere((s) => s.name == j['status'], orElse: () => ReportStatus.sent),
         hasPhoto: j['hasPhoto'] == true,
         hasAudio: j['hasAudio'] == true,

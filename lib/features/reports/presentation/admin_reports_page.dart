@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
@@ -9,6 +10,7 @@ import 'package:app_base/features/reports/presentation/report_page.dart' show kR
 import 'package:app_base/features/reports/state/reports_store.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 enum _Filter { open, done, all }
 
@@ -46,7 +48,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
       title: 'Заявки из комнат',
       subtitle: 'Вахтовик нажимает «Сообщить о проблеме» в приложении, заявка появляется здесь за 2 секунды.',
       children: [
-        _Connection(online: r.online, ips: ips),
+        _Connection(online: r.online, ips: ips, cloud: r.cloud),
         const SizedBox(height: 24),
         KpiRow(children: [
           Kpi(label: 'Новые', value: '${r.newCount}', color: r.newCount > 0 ? AA.avariya : null, note: 'ещё никто не взял'),
@@ -81,14 +83,25 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
 }
 
 class _Connection extends StatelessWidget {
-  const _Connection({required this.online, required this.ips});
+  const _Connection({required this.online, required this.ips, required this.cloud});
 
   final bool online;
   final List<String> ips;
+  final bool cloud;
 
   @override
   Widget build(BuildContext context) {
     final addr = ips.isEmpty ? 'IP этого компьютера:$kRelayPort' : ips.map((i) => '$i:$kRelayPort').join('   или   ');
+    if (cloud) {
+      return Callout(
+        color: online ? AA.norma : AA.avariya,
+        icon: online ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+        title: online ? 'Приём заявок включён · облако' : 'Облако не отвечает',
+        text: online
+            ? 'Заявки приходят через интернет: телефон может быть в любой сети, один адрес приложения для всех.'
+            : 'Проверьте интернет и ключи Supabase, с которыми собрано приложение.',
+      );
+    }
     return Callout(
       color: online ? AA.norma : AA.avariya,
       icon: online ? Icons.wifi : Icons.wifi_off,
@@ -113,6 +126,7 @@ class _ReportCard extends StatefulWidget {
 class _ReportCardState extends State<_ReportCard> {
   AudioPlayer? _player;
   bool playing = false;
+  String? playError;
 
   @override
   void dispose() {
@@ -127,11 +141,27 @@ class _ReportCardState extends State<_ReportCard> {
       setState(() => playing = false);
       return;
     }
-    setState(() => playing = true);
+    setState(() {
+      playing = true;
+      playError = null;
+    });
     try {
+      // Streaming from the URL; some players (Windows Media Foundation) are picky about it.
       await p.play(UrlSource(url, mimeType: 'audio/wav'));
     } catch (_) {
-      if (mounted) setState(() => playing = false);
+      try {
+        // Fallback: download the file ourselves and play it from memory.
+        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200 || res.bodyBytes.length <= 44) throw Exception('HTTP ${res.statusCode}, ${res.bodyBytes.length} байт');
+        await p.play(BytesSource(Uint8List.fromList(res.bodyBytes), mimeType: 'audio/wav'));
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            playing = false;
+            playError = 'Не удалось воспроизвести ($e). Откройте файл: $url';
+          });
+        }
+      }
     }
   }
 
@@ -196,6 +226,10 @@ class _ReportCardState extends State<_ReportCard> {
                     ),
                 ]),
               ],
+              if (playError != null) ...[
+                const SizedBox(height: 8),
+                SelectableText(playError!, style: const TextStyle(fontSize: 14, color: AA.avariya)),
+              ],
               if (x.answer.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text('Ваш ответ: ${x.answer}', style: const TextStyle(fontSize: 15, color: AA.gray)),
@@ -244,7 +278,11 @@ class _ReportsListenerState extends State<ReportsListener> {
     if (_sub != null) return;
     final store = ReportsScope.read(context);
     _sub = store.incoming.listen(_toast);
-    unawaited(startEmbeddedRelay().whenComplete(() => store.startPolling()));
+    if (store.cloud) {
+      store.startPolling();
+    } else {
+      unawaited(startEmbeddedRelay().whenComplete(() => store.startPolling()));
+    }
   }
 
   void _toast(Report r) {

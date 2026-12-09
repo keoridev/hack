@@ -8,6 +8,7 @@ import 'package:app_base/features/reports/domain/report.dart';
 import 'package:app_base/features/reports/state/reports_store.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -71,6 +72,14 @@ class _ReportPageState extends State<ReportPage> {
     if (recording) {
       _recTimer?.cancel();
       final (bytes, secs) = await _rec!.stop();
+      // 44 bytes is a WAV header without a single sample: the microphone gave nothing.
+      if (bytes.length <= 44) {
+        setState(() {
+          recording = false;
+          error = store.t('rep.emptyAudio');
+        });
+        return;
+      }
       setState(() {
         recording = false;
         audio = bytes;
@@ -86,7 +95,9 @@ class _ReportPageState extends State<ReportPage> {
       ok = false;
     }
     if (!ok) {
-      setState(() => error = store.t('rep.noMic'));
+      // Browsers give the microphone only to https pages (and localhost).
+      final plainHttp = kIsWeb && Uri.base.scheme == 'http' && Uri.base.host != 'localhost' && Uri.base.host != '127.0.0.1';
+      setState(() => error = store.t(plainHttp ? 'rep.micHttps' : 'rep.noMic'));
       return;
     }
     setState(() {
@@ -259,9 +270,16 @@ class _ReportPageState extends State<ReportPage> {
             ],
             if (error != null) ...[
               const SizedBox(height: 16),
-              Notice(icon: Icons.wifi_off_rounded, color: c.error, title: error!, text: store.t('rep.offlineHint')),
-              const SizedBox(height: 10),
-              _RelayField(store: reports),
+              Notice(
+                icon: Icons.error_outline_rounded,
+                color: c.error,
+                title: error!,
+                text: reports.online ? '' : store.t(reports.cloud ? 'rep.cloudHint' : 'rep.offlineHint'),
+              ),
+              if (!reports.cloud && !reports.online) ...[
+                const SizedBox(height: 10),
+                _RelayField(store: reports),
+              ],
             ],
             const SizedBox(height: 24),
             BigButton(
