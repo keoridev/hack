@@ -1,5 +1,13 @@
 import 'package:app_base/core/router/app_routes.dart';
 import 'package:app_base/core/theme/app_colors.dart';
+import 'package:app_base/features/admin/presentation/admin_shell.dart';
+import 'package:app_base/features/admin/presentation/pages/import_page.dart';
+import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
+import 'package:app_base/features/admin/presentation/pages/people_page.dart';
+import 'package:app_base/features/admin/presentation/pages/rooms_page.dart';
+import 'package:app_base/features/admin/presentation/pages/rules_log_pages.dart';
+import 'package:app_base/features/admin/presentation/pages/sport_admin_page.dart';
+import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/presentation/pages/bookings_page.dart';
 import 'package:app_base/features/worker/presentation/pages/home_page.dart';
 import 'package:app_base/features/worker/presentation/pages/login_page.dart';
@@ -11,10 +19,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 abstract final class AppRouter {
-  static GoRouter create(WorkerStore store) => GoRouter(
+  static GoRouter create(WorkerStore store, AdminStore admin) => GoRouter(
         initialLocation: AppRoutes.home,
         refreshListenable: store,
         redirect: (context, state) {
+          if (state.matchedLocation.startsWith('/admin')) return null;
           final loggedIn = store.user != null;
           final atLogin = state.matchedLocation == AppRoutes.login;
           if (!loggedIn) return atLogin ? null : AppRoutes.login;
@@ -22,6 +31,27 @@ abstract final class AppRouter {
           return null;
         },
         routes: [
+          ShellRoute(
+            builder: (context, state, child) {
+              admin.ensureLoaded();
+              return AdminShell(store: admin, location: state.matchedLocation, child: child);
+            },
+            routes: [
+              GoRoute(path: '/admin', pageBuilder: (_, _) => const NoTransitionPage(child: OverviewPage())),
+              GoRoute(path: '/admin/import', pageBuilder: (_, _) => const NoTransitionPage(child: ImportPage())),
+              GoRoute(
+                path: '/admin/rooms',
+                pageBuilder: (_, st) => NoTransitionPage(
+                  key: ValueKey(st.uri.toString()),
+                  child: RoomsPage(camp: st.uri.queryParameters['camp'], corpus: st.uri.queryParameters['corpus']),
+                ),
+              ),
+              GoRoute(path: '/admin/people', pageBuilder: (_, _) => const NoTransitionPage(child: PeoplePage())),
+              GoRoute(path: '/admin/sport', pageBuilder: (_, _) => const NoTransitionPage(child: SportAdminPage())),
+              GoRoute(path: '/admin/rules', pageBuilder: (_, _) => const NoTransitionPage(child: RulesPage())),
+              GoRoute(path: '/admin/log', pageBuilder: (_, _) => const NoTransitionPage(child: LogPage())),
+            ],
+          ),
           GoRoute(
             path: AppRoutes.login,
             builder: (context, state) => ColoredBox(

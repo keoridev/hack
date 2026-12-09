@@ -37,56 +37,42 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color warning;
   final Color error;
 
-  static const LinearGradient brandGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFF760D), Color(0xFFFCB018)],
-  );
+  // Brand rule: no gradients on buttons and cards. Kept only for legacy widgets.
+  static const LinearGradient brandGradient = LinearGradient(colors: [Color(0xFFFCB018), Color(0xFFFCB018)]);
 
-  static const LinearGradient activeCardGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFF760D), Color(0xFFFCB018), Color(0xFFFFE5A8)],
-    stops: [0.0, 0.65, 1.0],
-  );
-
-  static const LinearGradient natureGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF5F88BD), Color(0xFF8CA3BE), Color(0xFFA3947E)],
-  );
-
+  /// Dark variant: black page, graphite surfaces (#262626 / #333333 from the palette).
   static const dark = AppColors(
-    background: Color(0xFF0E0E0F),
-    surface: Color(0xFF17171A),
-    surfaceElevated: Color(0xFF222226),
-    border: Color(0x1AFFFFFF),
-    borderStrong: Color(0x2EFFFFFF),
+    background: Color(0xFF000000),
+    surface: Color(0xFF262626),
+    surfaceElevated: Color(0xFF333333),
+    border: Color(0x29FFFFFF),
+    borderStrong: Color(0xFFA7A7A7),
     textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFA7A7A7),
-    textMuted: Color(0xFF767676),
+    textSecondary: Color(0xFFD9D9D9),
+    textMuted: Color(0xFFA7A7A7),
     accent: Color(0xFFFF760D),
-    accentMuted: Color(0x29FF760D),
+    accentMuted: Color(0x33FF760D),
     brandYellow: Color(0xFFFCB018),
     success: Color(0xFF00948D),
-    warning: Color(0xFFFCB018),
+    warning: Color(0xFFFF760D),
     error: Color(0xFFE22D00),
   );
 
+  /// Corporate light: white page, #F4F4F4 surfaces, black text (tokens.json).
   static const light = AppColors(
-    background: Color(0xFFF8F8F8),
-    surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFF1F1F1),
-    border: Color(0xFFE5E5E5),
-    borderStrong: Color(0xFFCFCFCF),
+    background: Color(0xFFFFFFFF),
+    surface: Color(0xFFF4F4F4),
+    surfaceElevated: Color(0xFFFFFFFF),
+    border: Color(0xFFEAEAEA),
+    borderStrong: Color(0xFF262626),
     textPrimary: Color(0xFF000000),
     textSecondary: Color(0xFF333333),
     textMuted: Color(0xFF646464),
     accent: Color(0xFFFF760D),
-    accentMuted: Color(0x1FFF760D),
+    accentMuted: Color(0xFFFFECC5),
     brandYellow: Color(0xFFFCB018),
     success: Color(0xFF00948D),
-    warning: Color(0xFFFCB018),
+    warning: Color(0xFFFF760D),
     error: Color(0xFFE22D00),
   );
 

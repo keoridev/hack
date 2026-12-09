@@ -1,0 +1,407 @@
+import 'dart:typed_data';
+
+import 'package:app_base/features/admin/data/parsers.dart';
+import 'package:app_base/features/admin/domain/allocator.dart';
+import 'package:app_base/features/admin/domain/camp_models.dart';
+import 'package:app_base/features/worker/data/mock_data.dart';
+import 'package:app_base/features/worker/domain/models.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+final kAdminNow = DateTime(2026, 12, 10, 13, 0);
+
+String kindTitle(SportKind k) => switch (k) {
+      SportKind.gym => 'Фитнес-зал',
+      SportKind.football => 'Футбол',
+      SportKind.volleyball => 'Волейбол',
+    };
+const kAdminUser = 'Комендант';
+
+const kRotationFiles = [
+  '2026-12-12', '2026-12-16', '2026-12-20', '2026-12-23', '2026-12-27', '2026-12-31',
+  '2027-01-04', '2027-01-07', '2027-01-11', '2027-01-15', '2027-01-19', '2027-01-22',
+  '2027-01-26', '2027-01-30', '2027-02-03', '2027-02-06',
+];
+
+class ForecastRow {
+  const ForecastRow(this.result);
+
+  final AllocationResult result;
+}
+
+class AttendanceSlot {
+  AttendanceSlot(this.template, this.names);
+
+  final SportSlotTemplate template;
+  final List<(String tab, String name)> names;
+  final Map<String, bool?> marks = {};
+}
+
+/// All admin state in memory: camp, current occupancy, imports, draft, log.
+class AdminStore extends ChangeNotifier {
+  late CampModel model;
+  Map<String, Stay> stays = {};
+  final Map<String, Person> extra = {}; // newcomers placed by the algorithm
+  final List<GuestBooking> guests = [];
+  final List<LogEntry> log = [];
+  final Map<String, Uint8List> _demoFiles = {};
+  DateTime appliedUntil = DateTime(2026, 12, 10);
+
+  bool loading = true;
+  String? loadError;
+
+  RotationList? imported;
+  AllocationResult? draft;
+  List<ForecastRow> forecast = [];
+
+  // Sport
+  late List<SportSlotTemplate> schedule;
+  final Map<String, int> capacityOverride = {};
+  final Map<String, AttendanceSlot> attendance = {};
+
+  Map<String, Person> get people => {...model.people, ...extra};
+
+  bool _started = false;
+
+  /// Loads the camp data the first time the admin is opened.
+  void ensureLoaded() {
+    if (_started) return;
+    _started = true;
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      Future<List<Map<String, String>>> csv(String n) async => parseCsv(await rootBundle.loadString('assets/data/$n.csv'));
+      final rooms = [
+        for (final r in await csv('rooms'))
+          Room(
+            id: r['Комната']!,
+            corpus: r['Корпус']!,
+            camp: r['Лагерь']!,
+            floor: int.tryParse(r['Этаж'] ?? '') ?? 1,
+            places: int.tryParse(r['Мест'] ?? '') ?? 1,
+            female: r['Женский этаж'] == 'да',
+            repair: (r['Статус'] ?? '').contains('ремонт'),
+          ),
+      ];
+      final beds = [
+        for (final r in await csv('beds'))
+          Bed(
+            id: r['Койко-место']!,
+            roomId: r['Комната']!,
+            fixedTab: _nz(r['Закреплено за (таб. №)']),
+            partnerTab: _nz(r['Сменщик (таб. №)']),
+          ),
+      ];
+      final ppl = <String, Person>{
+        for (final r in await csv('employees'))
+          r['Таб. №']!: Person(
+            id: r['Таб. №']!,
+            name: r['ФИО']!,
+            sex: r['Пол']!,
+            dept: r['Подразделение']!,
+            position: r['Должность']!,
+            category: r['Категория']!,
+            camp: r['Лагерь']!,
+            shift: r['Смена']!,
+            group: r['Вахтовая группа'] ?? '',
+            partner: _nz(r['Сменщик (таб. №)']),
+          ),
+      };
+      for (final r in await csv('guests')) {
+        final g = GuestBooking(
+          id: r['ID']!,
+          name: r['ФИО']!,
+          sex: r['Пол']!,
+          org: r['Организация'] ?? '',
+          purpose: r['Цель'] ?? '',
+          from: parseDate(r['Дата заезда'])!,
+          to: parseDate(r['Дата выезда'])!,
+        );
+        guests.add(g);
+        ppl[g.id] = Person(
+          id: g.id, name: g.name, sex: g.sex, dept: g.org, position: g.purpose,
+          category: 'Гость', camp: kPioneer, shift: '—', isGuest: true,
+        );
+      }
+      model = CampModel(rooms: rooms, beds: beds, people: ppl);
+      for (final r in await csv('occupancy')) {
+        final id = r['Таб. № / ID']!;
+        stays[r['Койко-место']!] = Stay(
+          bedId: r['Койко-место']!,
+          personId: id,
+          from: parseDate(r['Заехал']) ?? kAdminNow,
+          to: parseDate(r['Плановый выезд']) ?? kAdminNow,
+          source: r['Кто'] == 'Гость' ? StaySource.guest : StaySource.initial,
+        );
+      }
+      schedule = List.of(kSchedule);
+      for (final f in kRotationFiles) {
+        final b = await rootBundle.load('assets/excel/rotation_$f.xlsx');
+        _demoFiles['Вахта_$f.xlsx'] = b.buffer.asUint8List();
+      }
+      _buildAttendance();
+      log.add(LogEntry(kAdminNow.subtract(const Duration(hours: 4)), 'Система',
+          'Загружено состояние лагерей на 10.12.2026: ${stays.length} занятых кроватей из ${beds.length}'));
+      loading = false;
+      notifyListeners();
+      await recomputeForecast();
+    } catch (e, st) {
+      loadError = '$e';
+      debugPrint('$e $st');
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  static String? _nz(String? s) => (s == null || s.isEmpty || s == '—' || s == '-') ? null : s;
+
+  // ------------------------------------------------------------ numbers
+
+  Iterable<Bed> bedsOf({String? camp, String? corpus}) => model.beds.where((b) {
+        final r = model.roomById[b.roomId]!;
+        return (camp == null || r.camp == camp) && (corpus == null || r.corpus == corpus);
+      });
+
+  ({int total, int busy, int repair, int free}) count({String? camp, String? corpus}) {
+    var total = 0, busy = 0, repair = 0;
+    for (final b in bedsOf(camp: camp, corpus: corpus)) {
+      total++;
+      if (stays.containsKey(b.id)) {
+        busy++;
+      } else if (model.roomById[b.roomId]!.repair) {
+        repair++;
+      }
+    }
+    return (total: total, busy: busy, repair: repair, free: total - busy - repair);
+  }
+
+  List<String> corpora(String camp) =>
+      {for (final r in model.rooms) if (r.camp == camp) r.corpus}.toList()..sort();
+
+  Stay? stayOf(String personId) => stays.values.where((s) => s.personId == personId).firstOrNull;
+
+  int get guestsToday => guests.where((g) => !g.from.isAfter(kAdminNow) && g.to.isAfter(kAdminNow)).length;
+
+  List<String> get demoFileNames => _demoFiles.keys.toList();
+
+  // ------------------------------------------------------------- import
+
+  void importBytes(Uint8List bytes, String name) {
+    imported = parseRotationXlsx(bytes, name, directory: people);
+    draft = null;
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        'Загружен файл $name: заезд ${imported!.arrivals.length}, выезд ${imported!.departures.length}, '
+        'ошибок ${imported!.issues.where((i) => i.level == IssueLevel.block).length}, '
+        'предупреждений ${imported!.issues.where((i) => i.level == IssueLevel.warn).length}'));
+    notifyListeners();
+  }
+
+  void importDemo(String name) => importBytes(_demoFiles[name]!, name);
+
+  void clearImport() {
+    imported = null;
+    draft = null;
+    notifyListeners();
+  }
+
+  /// Lists between the last applied rotation and [until] (exclusive) that were not applied.
+  List<String> skippedBefore(DateTime until) => [
+        for (final f in kRotationFiles)
+          if (parseDate(f)!.isAfter(appliedUntil) && parseDate(f)!.isBefore(until)) f,
+      ];
+
+  /// Runs the allocator. Earlier rotations that were not confirmed are applied
+  /// first, so the draft is computed on the real state of that day.
+  void runAllocation() {
+    final list = imported;
+    if (list == null || list.blocked) return;
+    var state = stays;
+    final ex = Map.of(extra);
+    for (final f in skippedBefore(list.date)) {
+      final l = parseRotationXlsx(_demoFiles['Вахта_$f.xlsx']!, f, directory: {...model.people, ...ex});
+      final r = Allocator(model, state, extra: ex).run(l);
+      state = r.stays;
+      ex.addAll(r.newPeople);
+    }
+    draft = Allocator(model, state, extra: ex).run(list);
+    _draftExtra = ex;
+    notifyListeners();
+  }
+
+  Map<String, Person> _draftExtra = {};
+
+  void confirmDraft() {
+    final d = draft;
+    if (d == null) return;
+    stays = d.stays;
+    extra
+      ..addAll(_draftExtra)
+      ..addAll(d.newPeople);
+    appliedUntil = d.date;
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        'Подтверждено расселение ${_dmy(d.date)}: на свою кровать ${d.returned.length}, '
+        'алгоритмом ${d.placed.length}, без места ${d.noPlace.length}, выехали ${d.departed.length}. '
+        'Вахтовики видят комнату в приложении.'));
+    imported = null;
+    draft = null;
+    notifyListeners();
+    recomputeForecast();
+  }
+
+  /// Commandant decision for a person without a bed: lift repair and re-run.
+  void liftRepairAndRerun(String roomId) {
+    final room = model.roomById[roomId];
+    if (room == null || !room.repair) return;
+    room.repair = false;
+    log.add(LogEntry(DateTime.now(), kAdminUser, 'Комната $roomId снята с ремонта', reason: 'Нехватка мест в пересменку'));
+    runAllocation();
+    recomputeForecast();
+  }
+
+  /// Exception: put the person into another corpus (profile rule broken on purpose).
+  String? placeByException(NoPlace n, String corpus, String reason) {
+    final d = draft;
+    if (d == null) return null;
+    final a = Allocator(model, d.stays, extra: {..._draftExtra, ...d.newPeople});
+    final cands = a.candidates(n.person, corpus);
+    if (cands.isEmpty) return 'В $corpus нет подходящей кровати';
+    final bed = cands.first;
+    final why = [
+      'Исключение коменданта: $corpus вместо ${n.corpus}',
+      'Причина: $reason',
+      'Правила 1, 2, 4, 5 соблюдены, нарушен только профиль корпуса',
+    ];
+    d.stays[bed.id] = Stay(bedId: bed.id, personId: n.person.id, from: d.date,
+        to: d.date.add(const Duration(days: 15)), source: StaySource.manual, why: why);
+    d.noPlace.remove(n);
+    d.placed.add(Placement(person: n.person, bedId: bed.id, why: why));
+    log.add(LogEntry(DateTime.now(), kAdminUser, '${n.person.name} (${n.person.id}) заселён по исключению в ${bed.id}', reason: reason));
+    notifyListeners();
+    return null;
+  }
+
+  // ----------------------------------------------------------- forecast
+
+  Future<void> recomputeForecast() async {
+    var state = stays;
+    final ex = Map.of(extra);
+    final rows = <ForecastRow>[];
+    for (final f in kRotationFiles) {
+      final date = parseDate(f)!;
+      if (!date.isAfter(appliedUntil)) continue;
+      await Future<void>.delayed(Duration.zero); // keep the UI responsive
+      final l = parseRotationXlsx(_demoFiles['Вахта_$f.xlsx']!, 'Вахта_$f.xlsx', directory: {...model.people, ...ex});
+      final r = Allocator(model, state, extra: ex).run(l);
+      state = r.stays;
+      ex.addAll(r.newPeople);
+      rows.add(ForecastRow(r));
+    }
+    forecast = rows;
+    notifyListeners();
+  }
+
+  // -------------------------------------------------------------- rooms
+
+  String? toggleRepair(Room room, {required String reason}) {
+    final busy = (model.bedsByRoom[room.id] ?? const <Bed>[]).where((b) => stays.containsKey(b.id)).length;
+    if (!room.repair && busy > 0) return 'В комнате живут $busy чел. Сначала переселите их.';
+    room.repair = !room.repair;
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        room.repair ? 'Комната ${room.id} закрыта на ремонт' : 'Комната ${room.id} снята с ремонта',
+        reason: reason.isEmpty ? null : reason));
+    notifyListeners();
+    recomputeForecast();
+    return null;
+  }
+
+  void evict(String bedId, {required String reason}) {
+    final s = stays.remove(bedId);
+    if (s == null) return;
+    log.add(LogEntry(DateTime.now(), kAdminUser, 'Выселен ${people[s.personId]?.name ?? s.personId} из $bedId',
+        reason: reason.isEmpty ? null : reason));
+    notifyListeners();
+    recomputeForecast();
+  }
+
+  // -------------------------------------------------------------- sport
+
+  int capacityOf(SportSlotTemplate t) => capacityOverride[_slotKey(t)] ?? t.capacity;
+
+  String _slotKey(SportSlotTemplate t) => '${t.camp.name}|${t.weekday}|${t.startMin}|${t.kind.name}';
+
+  void setCapacity(SportSlotTemplate t, int v) {
+    final old = capacityOf(t);
+    capacityOverride[_slotKey(t)] = v.clamp(1, 60);
+    log.add(LogEntry(DateTime.now(), kAdminUser,
+        'Вместимость «${kindTitle(t.kind)}» (${_wd(t.weekday)} ${_hm(t.startMin)}): $old → ${capacityOf(t)}'));
+    notifyListeners();
+  }
+
+  List<SportSlotTemplate> todaySlots() =>
+      schedule.where((t) => t.weekday == kAdminNow.weekday).toList()..sort((a, b) => a.startMin.compareTo(b.startMin));
+
+  AttendanceSlot attendanceOf(SportSlotTemplate t) => attendance[_slotKey(t)]!;
+
+  void _buildAttendance() {
+    var seed = 7;
+    for (final t in schedule) {
+      final camp = t.camp == Camp.camp2700 ? kCamp2700 : kPioneer;
+      final pool = stays.values
+          .map((s) => model.people[s.personId])
+          .whereType<Person>()
+          .where((p) => !p.isGuest && p.camp == camp && (t.startMin >= 20 * 60 || t.startMin < 8 * 60 ? !p.night : p.night || t.startMin == 17 * 60))
+          .toList();
+      final n = (t.capacity * (0.55 + (seed % 5) / 10)).round().clamp(0, pool.length);
+      seed = (seed * 31 + 11) % 97;
+      final picked = <(String, String)>[];
+      for (var i = 0; i < n; i++) {
+        final p = pool[(i * 37 + seed) % pool.length];
+        if (picked.any((x) => x.$1 == p.id)) continue;
+        picked.add((p.id, p.name));
+      }
+      attendance[_slotKey(t)] = AttendanceSlot(t, picked);
+    }
+  }
+
+  void mark(SportSlotTemplate t, String tab, bool? came) {
+    attendanceOf(t).marks[tab] = came;
+    notifyListeners();
+  }
+
+  void closeSession(SportSlotTemplate t) {
+    final a = attendanceOf(t);
+    var absent = 0;
+    for (final n in a.names) {
+      if (a.marks[n.$1] == null) {
+        a.marks[n.$1] = false;
+        absent++;
+      }
+    }
+    final came = a.marks.values.where((v) => v == true).length;
+    log.add(LogEntry(DateTime.now(), 'Инструктор ${t.instructor}',
+        'Закрыто занятие «${kindTitle(t.kind)}» ${_hm(t.startMin)}: пришли $came, не пришли ${a.names.length - came}'
+        '${absent > 0 ? ' (из них $absent не отмечены — записаны как неявка)' : ''}'));
+    notifyListeners();
+  }
+
+  static String _dmy(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+  static String _hm(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+  static String _wd(int w) => const ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'][w];
+}
+
+class AdminScope extends InheritedNotifier<AdminStore> {
+  const AdminScope({required AdminStore store, required super.child, super.key}) : super(notifier: store);
+
+  static AdminStore of(BuildContext context) =>
+      context.dependOnInheritedWidgetOrThrow<AdminScope>().notifier!;
+}
+
+extension on BuildContext {
+  T dependOnInheritedWidgetOrThrow<T extends InheritedWidget>() => dependOnInheritedWidgetOfExactType<T>()!;
+}
+
+extension AdminContext on BuildContext {
+  AdminStore get admin => AdminScope.of(this);
+}

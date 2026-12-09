@@ -1,0 +1,165 @@
+import 'package:app_base/core/theme/aa.dart';
+import 'package:app_base/core/theme/app_theme.dart';
+import 'package:app_base/core/widgets/aa_logo.dart';
+import 'package:app_base/features/admin/presentation/admin_ui.dart';
+import 'package:app_base/features/admin/state/admin_store.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+class AdminNav {
+  const AdminNav(this.path, this.label, this.icon);
+
+  final String path;
+  final String label;
+  final IconData icon;
+}
+
+const kAdminNav = [
+  AdminNav('/admin', 'Обзор', Icons.space_dashboard_outlined),
+  AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
+  AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
+  AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
+  AdminNav('/admin/sport', 'Спорт', Icons.fitness_center_outlined),
+  AdminNav('/admin/rules', 'Правила', Icons.rule_outlined),
+  AdminNav('/admin/log', 'Журнал', Icons.history_outlined),
+];
+
+/// Desktop admin: always light, fixed text scale, sidebar navigation.
+class AdminShell extends StatelessWidget {
+  const AdminShell({required this.store, required this.location, required this.child, super.key});
+
+  final AdminStore store;
+  final String location;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: AppTheme.light,
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+        child: AdminScope(
+          store: store,
+          child: Scaffold(
+            backgroundColor: Colors.white,
+            body: Row(
+              children: [
+                _Sidebar(location: location),
+                const VerticalDivider(width: 1, color: AA.gray200),
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: store,
+                    builder: (context, _) {
+                      if (store.loading) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (store.loadError != null) {
+                        return Center(child: Text('Не удалось загрузить данные: ${store.loadError}'));
+                      }
+                      return child;
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.location});
+
+  final String location;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.admin;
+    final active = kAdminNav.lastWhere((n) => n.path == '/admin' ? location == '/admin' : location.startsWith(n.path),
+        orElse: () => kAdminNav.first);
+    return SizedBox(
+      width: 272,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(padding: EdgeInsets.only(left: 8), child: Align(alignment: Alignment.centerLeft, child: AaLogo(height: 40))),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text('ВАХТОВЫЕ ЛАГЕРЯ · ДЖЕРУЙ', style: AA.label(AA.gray)),
+            ),
+            const SizedBox(height: 32),
+            for (final n in kAdminNav) _NavItem(item: n, active: n == active),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(16)),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: AA.black, shape: BoxShape.circle),
+                  child: const Text('К', style: TextStyle(color: Colors.white, fontSize: 16)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Комендант', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    Text('${dayMonth(kAdminNow)}, ${hm(kAdminNow)}',
+                        style: const TextStyle(fontSize: 13, color: AA.gray, fontFeatures: AA.tnum)),
+                  ]),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              const SizedBox(width: 8),
+              Container(width: 8, height: 8, decoration: const BoxDecoration(color: AA.norma, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Сервер лагеря · ${store.loading ? 'загрузка' : 'на связи'}',
+                    style: const TextStyle(fontSize: 13, color: AA.gray)),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({required this.item, required this.active});
+
+  final AdminNav item;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: active ? const Color(0xFF222222) : Colors.transparent,
+        borderRadius: BorderRadius.circular(AA.rButton),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AA.rButton),
+          onTap: () => context.go(item.path),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(children: [
+              Icon(item.icon, size: 22, color: active ? Colors.white : AA.darkGray),
+              const SizedBox(width: 14),
+              Text(item.label,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, color: active ? Colors.white : AA.black)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}

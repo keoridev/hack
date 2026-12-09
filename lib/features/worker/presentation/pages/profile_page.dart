@@ -26,7 +26,7 @@ class ProfilePage extends StatelessWidget {
                     radius: 34,
                     backgroundColor: c.accent,
                     child: Text(w.initials,
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white)),
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500, color: Colors.white)),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -34,10 +34,10 @@ class ProfilePage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(w.fullName,
-                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: c.textPrimary)),
                         const SizedBox(height: 2),
                         Text('${store.t('prof.tab')} ${w.tabNo}',
-                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.textSecondary)),
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.textSecondary)),
                         Text('${w.position} · ${w.department}', style: TextStyle(fontSize: 16, color: c.textMuted)),
                       ],
                     ),
@@ -80,14 +80,14 @@ class ProfilePage extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.support_agent_rounded, size: 28, color: c.accent),
+                  Icon(Icons.support_agent_outlined, size: 28, color: c.accent),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(store.t('prof.help'),
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.textPrimary)),
                         const SizedBox(height: 4),
                         Text(store.t('prof.helpText'), style: TextStyle(fontSize: 16, color: c.textSecondary)),
                       ],
@@ -99,7 +99,7 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 20),
             BigButton(
               label: store.t('prof.logout'),
-              icon: Icons.logout_rounded,
+              icon: Icons.logout_outlined,
               kind: BigButtonKind.danger,
               onPressed: store.logout,
             ),
@@ -107,7 +107,7 @@ class ProfilePage extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.wifi_rounded, size: 18, color: c.success),
+                Icon(Icons.wifi_outlined, size: 18, color: c.success),
                 const SizedBox(width: 6),
                 Text(store.t('prof.server'), style: TextStyle(fontSize: 14, color: c.textMuted)),
               ],
@@ -171,7 +171,7 @@ class _ChoiceBlock<T> extends StatelessWidget {
                         maxLines: 2,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: v == value ? FontWeight.w700 : FontWeight.w500,
+                          fontWeight: v == value ? FontWeight.w500 : FontWeight.w500,
                           color: v == value ? c.textPrimary : c.textMuted,
                         ),
                       ),

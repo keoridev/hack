@@ -7,16 +7,16 @@ abstract final class AppTypography {
   static TextTheme buildTextTheme(AppColors colors) {
     return TextTheme(
       headlineMedium: TextStyle(
-        fontSize: 24,
-        height: 1.22,
-        fontWeight: FontWeight.w600,
+        fontSize: 28,
+        height: 1.15,
+        fontWeight: FontWeight.w400,
         letterSpacing: -0.4,
         color: colors.textPrimary,
       ),
       titleLarge: TextStyle(
-        fontSize: 18,
-        height: 1.3,
-        fontWeight: FontWeight.w600,
+        fontSize: 22,
+        height: 1.2,
+        fontWeight: FontWeight.w400,
         letterSpacing: -0.25,
         color: colors.textPrimary,
       ),

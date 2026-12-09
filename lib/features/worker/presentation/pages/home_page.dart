@@ -1,8 +1,9 @@
 import 'package:app_base/core/theme/app_colors.dart';
-import 'package:app_base/core/widgets/aa_brand_widgets.dart';
+import 'package:app_base/core/widgets/aa_logo.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
+import 'package:app_base/features/worker/presentation/pages/sport_page.dart';
 import 'package:app_base/features/worker/presentation/widgets/worker_widgets.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
@@ -27,16 +28,13 @@ class HomePage extends StatelessWidget {
           children: [
             Row(
               children: [
-                const AaLogoMark(size: 26),
-                const SizedBox(width: 8),
-                Text(store.t('app'),
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                const AaLogo(height: 30),
                 const Spacer(),
-                Icon(Icons.wifi_rounded, size: 20, color: c.success),
+                Icon(Icons.wifi_outlined, size: 20, color: c.success),
               ],
             ),
             const SizedBox(height: 24),
-            PageTitle('${store.t('home.hello')} ${w.firstName}!'),
+            PageTitle('${store.t('home.hello')} ${w.firstName}'),
             Text(
               '${_cap(Strings.weekdayFull(store.lang, store.today))}, ${Strings.dayMonth(store.lang, store.today)}',
               style: TextStyle(fontSize: 17, color: c.textMuted),
@@ -68,6 +66,10 @@ class HomePage extends StatelessWidget {
                 title: store.t('home.alt.title', {'d': day}),
                 text: store.t('home.alt.text'),
               ),
+              const SizedBox(height: kGap),
+            ],
+            for (final n in store.notices) ...[
+              NoticeBanner(notice: n),
               const SizedBox(height: kGap),
             ],
             RoomPass(worker: w),
@@ -105,41 +107,20 @@ class HomePage extends StatelessWidget {
             ),
             const SizedBox(height: kGap),
             Panel(
+              padding: next != null ? EdgeInsets.zero : const EdgeInsets.all(20),
+              color: next != null ? Colors.transparent : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Caption(store.t('home.nextWorkout')),
-                  const SizedBox(height: 12),
+                  if (next == null) ...[Caption(store.t('home.nextWorkout')), const SizedBox(height: 12)],
                   if (next != null) ...[
-                    Row(
-                      children: [
-                        Icon(kindIcon(next.session.template.kind), size: 30, color: c.accent),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(store.t('kind.${next.session.template.kind.name}'),
-                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                              Text('${dayLabel(store, next.session.date)} · ${sessionTime(next.session)}',
-                                  style: TextStyle(fontSize: 17, color: c.textSecondary)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    BigButton(
-                      label: store.t('home.showQr'),
-                      icon: Icons.qr_code_2_rounded,
-                      onPressed: () => showQrSheet(context, next),
-                    ),
+                    PassCard(booking: next, onCancel: () => confirmCancel(context, next.session)),
                   ] else ...[
                     Text(store.t('home.noWorkout'), style: TextStyle(fontSize: 17, color: c.textSecondary)),
                     const SizedBox(height: 16),
                     BigButton(
                       label: store.t('home.bookGym'),
-                      icon: Icons.fitness_center_rounded,
+                      icon: Icons.fitness_center_outlined,
                       onPressed: () => context.go('/sport'),
                     ),
                   ],
@@ -147,7 +128,7 @@ class HomePage extends StatelessWidget {
                     const SizedBox(height: 12),
                     Text(
                       '${store.t('kind.${q.session.template.kind.name}')} ${sessionTime(q.session)} — ${store.t('home.waitlist', {'n': q.position})}',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.warning),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: c.warning),
                     ),
                   ],
                 ],

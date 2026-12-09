@@ -1,3 +1,4 @@
+import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
@@ -7,9 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 IconData kindIcon(SportKind k) => switch (k) {
-      SportKind.gym => Icons.fitness_center_rounded,
-      SportKind.football => Icons.sports_soccer_rounded,
-      SportKind.volleyball => Icons.sports_volleyball_rounded,
+      SportKind.gym => Icons.fitness_center_outlined,
+      SportKind.football => Icons.sports_soccer_outlined,
+      SportKind.volleyball => Icons.sports_volleyball_outlined,
     };
 
 String sessionTime(SportSession s) =>
@@ -37,19 +38,13 @@ class RoomPass extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label,
-                  style: const TextStyle(fontSize: 14, color: Color(0xB3FFFFFF), fontWeight: FontWeight.w500)),
+              Text(label, style: const TextStyle(fontSize: 14, color: AA.lightGray)),
               const SizedBox(height: 4),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(value,
-                    style: const TextStyle(
-                        fontSize: 40,
-                        height: 1.05,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        fontFeatures: [FontFeature.tabularFigures()])),
+                    style: AA.number(48, color: Colors.white)),
               ),
             ],
           ),
@@ -66,19 +61,18 @@ class RoomPass extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(height: 5, color: accent),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.bed_outlined, size: 22, color: accent),
-                    const SizedBox(width: 8),
-                    Text(store.t('home.myRoom').toUpperCase(),
-                        style: const TextStyle(
-                            fontSize: 13, letterSpacing: 1.0, fontWeight: FontWeight.w700, color: Color(0xB3FFFFFF))),
+                    Text(store.t('home.myRoom').toUpperCase(), style: AA.label().copyWith(fontSize: 13)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Container(height: 1, color: kInkLine)),
+                    const Padding(
+                        padding: EdgeInsets.only(left: 8), child: CrossMark(size: 12, color: AA.lightGray)),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -96,13 +90,13 @@ class RoomPass extends StatelessWidget {
                 const SizedBox(height: 14),
                 Text(
                   '${store.t('camp.${worker.camp.name}')} · ${worker.floor} ${store.t('home.floor')}',
-                  style: const TextStyle(fontSize: 17, color: Colors.white, fontWeight: FontWeight.w500),
+                  style: const TextStyle(fontSize: 17, color: Colors.white),
                 ),
                 if (worker.assignedBy == Assignment.algorithm) ...[
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Icon(Icons.auto_awesome_rounded, size: 18, color: accent),
+                      Icon(Icons.auto_awesome_outlined, size: 18, color: accent),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(store.t('home.assignedAlgo'),
@@ -114,6 +108,133 @@ class RoomPass extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Important change above «Моя комната»: white with a coloured frame, closable.
+class NoticeBanner extends StatelessWidget {
+  const NoticeBanner({required this.notice, super.key});
+
+  final HomeNotice notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final c = context.colors;
+    final color = notice.kind == NoticeKind.success ? c.success : c.accent;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 6, 16),
+      decoration: BoxDecoration(
+        color: c.background,
+        borderRadius: BorderRadius.circular(AA.rInput),
+        border: Border.all(color: color, width: 2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(notice.kind == NoticeKind.success ? Icons.check_circle_outline_rounded : Icons.swap_horiz_rounded,
+              color: color, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(store.t(notice.titleKey), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: color)),
+                const SizedBox(height: 4),
+                Text(store.t(notice.textKey, notice.args),
+                    style: TextStyle(fontSize: 17, height: 1.4, color: c.textPrimary)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: store.t('notice.close'),
+            onPressed: () => store.dismissNotice(notice),
+            iconSize: 26,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: Icon(Icons.close_rounded, color: c.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Active booking as an electronic pass: what, when, where, a big QR and the
+/// personnel number in large figures for the instructor at the door.
+class PassCard extends StatelessWidget {
+  const PassCard({required this.booking, required this.onCancel, super.key});
+
+  final Booking booking;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final s = booking.session;
+    final w = store.user!;
+    return Container(
+      decoration: BoxDecoration(color: kInk, borderRadius: BorderRadius.circular(kRadius)),
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Flexible(flex: 4, child: Text(store.t('pass.title').toUpperCase(), style: AA.label().copyWith(fontSize: 13))),
+            const SizedBox(width: 12),
+            Expanded(child: Container(height: 1, color: kInkLine)),
+            const Padding(padding: EdgeInsets.only(left: 8), child: CrossMark(size: 12, color: AA.lightGray)),
+          ]),
+          const SizedBox(height: 16),
+          Text(store.t('kind.${s.template.kind.name}'),
+              style: const TextStyle(fontSize: 26, height: 1.15, color: Colors.white)),
+          const SizedBox(height: 6),
+          Text('${dayLabel(store, s.date)} · ${sessionTime(s)}',
+              style: AA.number(22, color: Colors.white).copyWith(height: 1.25)),
+          const SizedBox(height: 4),
+          Text(store.t('pass.place', {'kind': store.t('kind.${s.template.kind.name}'), 'camp': store.t('camp.${w.camp.name}')}),
+              style: const TextStyle(fontSize: 16, height: 1.35, color: AA.lightGray)),
+          const SizedBox(height: 18),
+          Center(
+            child: GestureDetector(
+              onTap: () => showQrSheet(context, booking),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                child: QrImageView(data: 'ZHAILOO|${w.tabNo}|${s.id}', size: 196, padding: EdgeInsets.zero),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('№ ${w.tabNo}', style: AA.number(44, color: Colors.white)),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(w.fullName, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, color: Colors.white)),
+          const SizedBox(height: 4),
+          Text(store.t('book.qr'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, height: 1.35, color: AA.lightGray)),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: AA.control + 4,
+            child: OutlinedButton.icon(
+              onPressed: onCancel,
+              icon: const Icon(Icons.close_rounded, size: 22),
+              label: Text(store.t('pass.cancel'), maxLines: 2, textAlign: TextAlign.center),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0x66FFFFFF), width: 1.2),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AA.rButton)),
+                textStyle: const TextStyle(fontFamily: AA.font, fontSize: 17, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(store.t('pass.cancelRule'), style: const TextStyle(fontSize: 14, height: 1.4, color: AA.lightGray)),
         ],
       ),
     );
@@ -133,7 +254,7 @@ Future<void> showQrSheet(BuildContext context, Booking booking) {
         children: [
           Text(store.t('kind.${s.template.kind.name}'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: c.textPrimary)),
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w400, color: c.textPrimary)),
           const SizedBox(height: 4),
           Text('${dayLabel(store, s.date)} · ${sessionTime(s)}',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 18, color: c.textSecondary)),
@@ -152,13 +273,13 @@ Future<void> showQrSheet(BuildContext context, Booking booking) {
           const SizedBox(height: 16),
           Text('${store.user?.fullName} · ${store.t('prof.tab')} ${store.user?.tabNo}',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.textPrimary)),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.textPrimary)),
           const SizedBox(height: 4),
           Text(store.t('book.qr'), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: c.textMuted)),
           const SizedBox(height: 20),
           BigButton(
             label: 'OK',
-            kind: BigButtonKind.secondary,
+            kind: BigButtonKind.dark,
             onPressed: () => Navigator.of(ctx).pop(),
           ),
         ],

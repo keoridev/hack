@@ -31,7 +31,7 @@ class _WorkerShellState extends State<WorkerShell> {
     final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        content: Text(e.text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        content: Text(e.text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
         duration: Duration(seconds: e.undo != null ? 6 : 4),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         action: e.undo == null
@@ -69,12 +69,12 @@ class _WorkerShellState extends State<WorkerShell> {
                 destinations: [
                   NavigationDestination(
                     icon: const Icon(Icons.home_outlined, size: 28),
-                    selectedIcon: const Icon(Icons.home_rounded, size: 28),
+                    selectedIcon: const Icon(Icons.home_outlined, size: 28),
                     label: store.t('nav.home'),
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.fitness_center_outlined, size: 28),
-                    selectedIcon: const Icon(Icons.fitness_center_rounded, size: 28),
+                    selectedIcon: const Icon(Icons.fitness_center_outlined, size: 28),
                     label: store.t('nav.sport'),
                   ),
                   NavigationDestination(
@@ -83,12 +83,12 @@ class _WorkerShellState extends State<WorkerShell> {
                       label: Text('${store.myBookings.length}'),
                       child: const Icon(Icons.event_note_outlined, size: 28),
                     ),
-                    selectedIcon: const Icon(Icons.event_note_rounded, size: 28),
+                    selectedIcon: const Icon(Icons.event_note_outlined, size: 28),
                     label: store.t('nav.bookings'),
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.person_outline_rounded, size: 28),
-                    selectedIcon: const Icon(Icons.person_rounded, size: 28),
+                    selectedIcon: const Icon(Icons.person_outline_rounded, size: 28),
                     label: store.t('nav.profile'),
                   ),
                 ],

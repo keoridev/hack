@@ -1,3 +1,4 @@
+import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/core/theme/app_spacing.dart';
 import 'package:app_base/core/theme/app_typography.dart';
@@ -13,12 +14,14 @@ abstract final class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: AA.font,
+      splashFactory: InkRipple.splashFactory,
       brightness: brightness,
       scaffoldBackgroundColor: colors.background,
       colorScheme: ColorScheme(
         brightness: brightness,
-        primary: colors.accent,
-        onPrimary: Colors.white,
+        primary: AA.yellow,
+        onPrimary: AA.ink,
         secondary: colors.surfaceElevated,
         onSecondary: colors.textPrimary,
         error: colors.error,
@@ -54,22 +57,22 @@ abstract final class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: colors.surface,
+        backgroundColor: colors.background,
         elevation: 0,
         height: 64,
-        indicatorColor: colors.accentMuted,
+        indicatorColor: AA.yellow,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return textTheme.labelSmall!.copyWith(
-            color: selected ? colors.accent : colors.textMuted,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? colors.textPrimary : colors.textMuted,
+            fontWeight: FontWeight.w500,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            size: 22,
-            color: selected ? colors.accent : colors.textMuted,
+            size: 24,
+            color: selected ? AA.ink : colors.textMuted,
           );
         }),
       ),
@@ -87,15 +90,35 @@ abstract final class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark ? colors.surfaceElevated : colors.textPrimary,
+        backgroundColor: isDark ? colors.surfaceElevated : AA.inverted,
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: isDark ? colors.textPrimary : Colors.white,
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.sm),
+          borderRadius: BorderRadius.circular(AA.rButton),
         ),
       ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(color: AA.orange),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : colors.textMuted),
+        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AA.orange : colors.surface),
+        trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AA.orange : colors.border),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? AA.inverted : Colors.transparent),
+        side: BorderSide(color: colors.borderStrong, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colors.surfaceElevated,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(AA.rInput), borderSide: BorderSide(color: colors.border)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AA.rInput), borderSide: BorderSide(color: colors.border)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(AA.rInput), borderSide: const BorderSide(color: AA.inverted, width: 1.5)),
+      ),
+      tooltipTheme: const TooltipThemeData(decoration: BoxDecoration(color: AA.inverted, borderRadius: BorderRadius.all(Radius.circular(8)))),
     );
   }
 }

@@ -13,6 +13,18 @@ enum BookResult { booked, queued, conflict, limit, past }
 enum ThemePref { auto, light, dark }
 
 /// One-off message for the shell to show as a snackbar.
+enum NoticeKind { success, warning }
+
+/// Important change shown as a banner above «Моя комната» until closed.
+class HomeNotice {
+  HomeNotice(this.kind, this.titleKey, this.textKey, this.args);
+
+  final NoticeKind kind;
+  final String titleKey;
+  final String textKey;
+  final Map<String, Object> args;
+}
+
 class StoreEvent {
   StoreEvent(this.text, {this.undo});
 
@@ -27,10 +39,11 @@ class WorkerStore extends ChangeNotifier {
   WorkerStore(this._prefs) {
     lang = _prefs.getString(_kLang) ?? 'ru';
     textScale = _prefs.getDouble(_kScale) ?? 1.0;
-    themePref = ThemePref.values[_prefs.getInt(_kTheme) ?? 0];
+    themePref = ThemePref.values[_prefs.getInt(_kTheme) ?? ThemePref.light.index];
     final saved = _prefs.getString(_kUser);
     if (saved != null) {
       user = kWorkers.where((w) => w.tabNo == saved).firstOrNull;
+      if (user != null) notices.addAll(_seedNotices(user!));
     }
   }
 
@@ -77,9 +90,35 @@ class WorkerStore extends ChangeNotifier {
     if (pin != kDemoPin) return LoginResult.wrongPin;
     user = w;
     _bookings.clear();
+    notices
+      ..clear()
+      ..addAll(_seedNotices(w));
     _prefs.setString(_kUser, tab);
     notifyListeners();
     return LoginResult.ok;
+  }
+
+  final List<HomeNotice> notices = [];
+
+  /// Demo: the commandant closed a room, the worker was moved (data from the admin).
+  static List<HomeNotice> _seedNotices(Worker w) => [
+        if (w.tabNo == '1022')
+          HomeNotice(NoticeKind.warning, 'notice.moveTitle', 'notice.move',
+              {'old': 'П1-205', 'corpus': w.corpus, 'room': w.room, 'bed': w.bed}),
+      ];
+
+  void dismissNotice(HomeNotice n) {
+    notices.remove(n);
+    notifyListeners();
+  }
+
+  /// Bookings left this week under the limit of [maxActivePerWeek].
+  int get weekLeft {
+    final weekEnd = today.add(const Duration(days: 7));
+    final active = _bookings.values
+        .where((b) => b.session.start.isAfter(now) && b.session.start.isBefore(weekEnd))
+        .length;
+    return (maxActivePerWeek - active).clamp(0, maxActivePerWeek);
   }
 
   void logout() {
@@ -257,6 +296,9 @@ class WorkerStore extends ChangeNotifier {
       b
         ..status = BookingStatus.booked
         ..position = 0;
+      notices.insert(0, HomeNotice(NoticeKind.success, 'notice.promotedTitle', 'notice.promoted', {
+        'what': '${t('kind.${s.template.kind.name}')} (${s.date == today ? t('sport.today').toLowerCase() : Strings.short(s.date)}, ${Strings.hm(s.template.startMin)})',
+      }));
       _events.add(StoreEvent(t('res.promoted', {
         'what':
             '${t('kind.${s.template.kind.name}')}, ${Strings.hm(s.template.startMin)}',

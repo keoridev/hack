@@ -1,5 +1,5 @@
 import 'package:app_base/core/theme/app_colors.dart';
-import 'package:app_base/core/widgets/aa_brand_widgets.dart';
+import 'package:app_base/core/widgets/aa_logo.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
@@ -96,18 +96,8 @@ class _LoginPageState extends State<LoginPage> {
                     children: [
                       Row(
                         children: [
-                          const AaLogoMark(size: 30),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(store.t('app'),
-                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c.textPrimary)),
-                                Text(store.t('company'), style: TextStyle(fontSize: 14, color: c.textMuted)),
-                              ],
-                            ),
-                          ),
+                          const AaLogo(height: 36),
+                          const Spacer(),
                           _LangToggle(lang: store.lang, onChanged: store.setLang),
                         ],
                       ),
@@ -122,7 +112,7 @@ class _LoginPageState extends State<LoginPage> {
                             }),
                             style: TextButton.styleFrom(
                               foregroundColor: c.textSecondary,
-                              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                             ),
                             icon: const Icon(Icons.arrow_back_rounded, size: 22),
@@ -145,7 +135,7 @@ class _LoginPageState extends State<LoginPage> {
                                 padding: const EdgeInsets.only(top: 12),
                                 child: Text(_error!,
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.error)),
+                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: c.error)),
                               ),
                       ),
                       _Keypad(onDigit: _press, onErase: _erase),
@@ -160,7 +150,7 @@ class _LoginPageState extends State<LoginPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.wifi_rounded, size: 18, color: c.success),
+                          Icon(Icons.wifi_outlined, size: 18, color: c.success),
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(store.t('login.offline'),
@@ -173,7 +163,7 @@ class _LoginPageState extends State<LoginPage> {
                         onPressed: () => _openDemo(context),
                         style: TextButton.styleFrom(
                           foregroundColor: c.accent,
-                          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
                         ),
                         child: Text(store.t('login.demo')),
                       ),
@@ -198,7 +188,7 @@ class _LoginPageState extends State<LoginPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(store.t('login.demo'),
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: c.textPrimary)),
             const SizedBox(height: 4),
             Text(store.t('login.demoPin'), style: TextStyle(fontSize: 16, color: c.textMuted)),
             const SizedBox(height: 12),
@@ -210,10 +200,10 @@ class _LoginPageState extends State<LoginPage> {
                   radius: 24,
                   backgroundColor: c.surfaceElevated,
                   child: Text(w.initials,
-                      style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                      style: TextStyle(fontWeight: FontWeight.w500, color: c.textPrimary)),
                 ),
                 title: Text('${w.fullName} · ${w.tabNo}',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: c.textPrimary)),
                 subtitle: Text(
                   '${store.t('camp.${w.camp.name}')} · ${store.t(w.shift == Shift.day ? 'shift.dayShort' : 'shift.nightShort')}'
                   '${w.status == StayStatus.home ? ' · ${store.t('home.statusHome')}' : w.status == StayStatus.upcoming ? ' · ${store.t('home.statusUpcoming')}' : ''}',
@@ -245,7 +235,7 @@ class _LangToggle extends StatelessWidget {
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
       ),
       child: Text(lang == 'ru' ? 'Кыргызча' : 'Русский'),
     );
@@ -272,7 +262,7 @@ class _TabDisplay extends StatelessWidget {
         value.isEmpty ? '— — — —' : value,
         style: TextStyle(
           fontSize: 38,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
           letterSpacing: 6,
           color: value.isEmpty ? c.textMuted.withValues(alpha: 0.5) : c.textPrimary,
           fontFeatures: const [FontFeature.tabularFigures()],
@@ -379,7 +369,7 @@ class _Key extends StatelessWidget {
             child: isErase
                 ? Icon(Icons.backspace_outlined, size: 28, color: c.textSecondary)
                 : Text(label,
-                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w500, color: c.textPrimary)),
           ),
         ),
       ),

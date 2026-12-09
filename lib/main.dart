@@ -1,4 +1,5 @@
 import 'package:app_base/app.dart';
+import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,5 +7,5 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  runApp(App(store: WorkerStore(prefs)));
+  runApp(App(store: WorkerStore(prefs), admin: AdminStore()));
 }

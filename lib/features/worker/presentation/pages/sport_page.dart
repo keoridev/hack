@@ -1,3 +1,4 @@
+import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
@@ -16,6 +17,7 @@ class SportPage extends StatefulWidget {
 class _SportPageState extends State<SportPage> {
   int _dayIndex = 0;
   bool _onlyMine = true;
+  SportKind? _kind;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +56,12 @@ class _SportPageState extends State<SportPage> {
                 label: store.t('sport.onlyMine'),
                 onChanged: (v) => setState(() => _onlyMine = v),
               ),
+              if (w.camp == Camp.pioneer) ...[
+                const SizedBox(height: 12),
+                _KindChips(value: _kind, onChanged: (k) => setState(() => _kind = k)),
+              ],
+              const SizedBox(height: 12),
+              _RulesBar(text: store.t('sport.rulesBar')),
               const SizedBox(height: 12),
               ..._sessionList(context, days[_dayIndex.clamp(0, days.length - 1)]),
             ],
@@ -67,7 +75,8 @@ class _SportPageState extends State<SportPage> {
     final store = context.store;
     final all = store.sessionsOn(day);
     final upcoming = all.where((x) => !store.isPast(x)).toList();
-    final list = _onlyMine ? upcoming.where(store.fitsShift).toList() : upcoming;
+    final byKind = _kind == null ? upcoming : upcoming.where((x) => x.template.kind == _kind).toList();
+    final list = _onlyMine ? byKind.where(store.fitsShift).toList() : byKind;
     if (list.isEmpty) {
       return [
         Panel(
@@ -91,6 +100,64 @@ class _SportPageState extends State<SportPage> {
       for (final s in list)
         Padding(padding: const EdgeInsets.only(bottom: 12), child: SessionCard(session: s)),
     ];
+  }
+}
+
+/// Section filter: «Все», «Фитнес-зал», «Футбол», «Волейбол». Wraps on long words.
+class _KindChips extends StatelessWidget {
+  const _KindChips({required this.value, required this.onChanged});
+
+  final SportKind? value;
+  final ValueChanged<SportKind?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final c = context.colors;
+    Widget chip(SportKind? k) {
+      final sel = k == value;
+      return Material(
+        color: sel ? AA.inverted : c.surface,
+        borderRadius: BorderRadius.circular(AA.rButton),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AA.rButton),
+          onTap: () => onChanged(k),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Text(
+              k == null ? store.t('sport.allKinds') : store.t('kind.${k.name}'),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: sel ? Colors.white : c.textPrimary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(spacing: 8, runSpacing: 8, children: [chip(null), for (final k in SportKind.values) chip(k)]);
+  }
+}
+
+class _RulesBar extends StatelessWidget {
+  const _RulesBar({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AA.rButton),
+        border: Border.all(color: c.border, width: 1.2),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.info_outline_rounded, size: 22, color: c.textMuted),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 15, height: 1.4, color: c.textSecondary))),
+      ]),
+    );
   }
 }
 
@@ -133,13 +200,13 @@ class _DayStrip extends StatelessWidget {
                       isToday ? store.t('sport.today') : Strings.weekdayShort(store.lang, d),
                       style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: sel ? c.background : (isToday ? c.accent : c.textMuted)),
                     ),
                     const SizedBox(height: 2),
                     Text('${d.day}',
                         style: TextStyle(
-                            fontSize: 28, fontWeight: FontWeight.w700, color: sel ? c.background : c.textPrimary)),
+                            fontSize: 28, fontWeight: FontWeight.w500, color: sel ? c.background : c.textPrimary)),
                   ],
                 ),
               ),
@@ -171,7 +238,7 @@ class _FilterSwitch extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Icon(Icons.schedule_rounded, color: c.textSecondary),
+              Icon(Icons.schedule_outlined, color: c.textSecondary),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(label,
@@ -220,10 +287,10 @@ class SessionCard extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.check_circle_rounded, color: c.success, size: 26),
+                Icon(Icons.check_circle_outline_rounded, color: c.success, size: 26),
                 const SizedBox(width: 8),
                 Text(store.t('sport.booked'),
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.success)),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.success)),
               ],
             ),
           ),
@@ -241,7 +308,7 @@ class SessionCard extends StatelessWidget {
         children: [
           Text(store.t('sport.inQueue', {'n': booking!.position}),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.warning)),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.warning)),
           const SizedBox(height: 10),
           BigButton(
             label: store.t('sport.leaveQueue'),
@@ -253,7 +320,7 @@ class SessionCard extends StatelessWidget {
     } else {
       action = BigButton(
         label: store.t(full ? 'sport.joinQueue' : 'sport.book'),
-        icon: full ? Icons.hourglass_top_rounded : Icons.add_rounded,
+        icon: full ? Icons.hourglass_empty_rounded : Icons.add_rounded,
         kind: full ? BigButtonKind.secondary : BigButtonKind.primary,
         onPressed: () => startBooking(context, s),
       );
@@ -276,12 +343,12 @@ class SessionCard extends StatelessWidget {
                       Text(sessionTime(s),
                           style: TextStyle(
                               fontSize: 26,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: c.textPrimary,
                               fontFeatures: const [FontFeature.tabularFigures()])),
                       const SizedBox(height: 2),
                       Text(store.t('kind.${s.template.kind.name}'),
-                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500, color: c.textPrimary)),
                       Text('${store.t('sport.instructor')}: ${s.template.instructor}',
                           style: TextStyle(fontSize: 15, color: c.textMuted)),
                     ],
@@ -304,7 +371,7 @@ class SessionCard extends StatelessWidget {
                         ? (queue > 0 ? '${store.t('sport.full')} · ${store.t('sport.queue', {'n': queue})}' : store.t('sport.full'))
                         : store.t('sport.free', {'n': free, 'c': s.capacity}),
                     style: TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w600, color: full ? c.error : c.textPrimary),
+                        fontSize: 17, fontWeight: FontWeight.w500, color: full ? c.error : c.textPrimary),
                   ),
                 ),
               ],
@@ -350,7 +417,7 @@ Future<void> startBooking(BuildContext context, SportSession s) async {
                 SizedBox(width: 90, child: Text(label, style: TextStyle(fontSize: 17, color: c.textMuted))),
                 Expanded(
                   child: Text(value,
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.textPrimary)),
                 ),
               ],
             ),
@@ -358,9 +425,18 @@ Future<void> startBooking(BuildContext context, SportSession s) async {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(store.t(full ? 'confirm.queue' : 'confirm.book'),
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: c.textPrimary)),
-          const SizedBox(height: 12),
+          Text(
+            store.t(full ? 'confirm.askQueue' : 'confirm.ask', {
+              'what': store.t('kind.${s.template.kind.name}'),
+              'date': dayLabel(store, s.date).toLowerCase(),
+              'time': Strings.hm(s.template.startMin),
+            }),
+            style: TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w400, color: c.textPrimary),
+          ),
+          const SizedBox(height: 10),
+          Text(store.t('confirm.left', {'n': (store.weekLeft - 1).clamp(0, 4)}),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.accent)),
+          const SizedBox(height: 8),
           row(store.t('confirm.when'), '${dayLabel(store, s.date)}, ${sessionTime(s)}'),
           row(store.t('confirm.where'), store.t('kind.${s.template.kind.name}')),
           row(
@@ -420,10 +496,10 @@ Future<void> confirmCancel(BuildContext context, SportSession s) async {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(store.t('confirm.cancelTitle'),
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: c.textPrimary)),
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w500, color: c.textPrimary)),
           const SizedBox(height: 8),
           Text('${store.t('kind.${s.template.kind.name}')} · ${dayLabel(store, s.date)}, ${sessionTime(s)}',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.textPrimary)),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: c.textPrimary)),
           const SizedBox(height: 8),
           Text(store.t('confirm.cancelText'), style: TextStyle(fontSize: 17, color: c.textSecondary)),
           const SizedBox(height: 20),
