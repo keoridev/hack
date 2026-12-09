@@ -10,7 +10,6 @@ import 'package:app_base/features/reports/presentation/report_page.dart' show kR
 import 'package:app_base/features/reports/state/reports_store.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 enum _Filter { open, done, all }
@@ -149,9 +148,23 @@ class _ReportCardState extends State<_ReportCard> {
     super.dispose();
   }
 
-  Future<void> _play(String url) async {
-    final p = _player ??= AudioPlayer()
-      ..onPlayerComplete.listen((_) => mounted ? setState(() => playing = false) : null);
+  bool _prepared = false;
+
+  /// Loads the voice into the player as soon as its bytes are here, so the tap only
+  /// has to press play (Windows takes a moment to open a file the first time).
+  Future<void> _prepare(Uint8List bytes) async {
+    if (_prepared) return;
+    _prepared = true;
+    final p = _player ??= AudioPlayer()..onPlayerComplete.listen((_) => mounted ? setState(() => playing = false) : null);
+    try {
+      await p.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
+    } catch (_) {
+      _prepared = false;
+    }
+  }
+
+  Future<void> _play(ReportsStore store, String id) async {
+    final p = _player ??= AudioPlayer()..onPlayerComplete.listen((_) => mounted ? setState(() => playing = false) : null);
     if (playing) {
       await p.stop();
       setState(() => playing = false);
@@ -162,20 +175,23 @@ class _ReportCardState extends State<_ReportCard> {
       playError = null;
     });
     try {
-      // Streaming from the URL; some players (Windows Media Foundation) are picky about it.
-      await p.play(UrlSource(url, mimeType: 'audio/wav'));
-    } catch (_) {
+      final bytes = store.cachedMedia(id, 'a.wav') ?? await store.loadMedia(id, 'a.wav');
+      if (bytes == null) throw Exception('голосовое ещё не загрузилось');
+      if (_prepared) {
+        await p.seek(Duration.zero);
+        await p.resume();
+      } else {
+        await p.play(BytesSource(bytes, mimeType: 'audio/wav'));
+        _prepared = true;
+      }
+    } catch (e) {
       try {
-        // Fallback: download the file ourselves and play it from memory.
-        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
-        if (res.statusCode != 200 || res.bodyBytes.length <= 44)
-          throw Exception('HTTP ${res.statusCode}, ${res.bodyBytes.length} байт');
-        await p.play(BytesSource(Uint8List.fromList(res.bodyBytes), mimeType: 'audio/wav'));
-      } catch (e) {
+        await p.play(UrlSource(store.mediaUrl(id, 'a.wav'), mimeType: 'audio/wav'));
+      } catch (_) {
         if (mounted) {
           setState(() {
             playing = false;
-            playError = 'Не удалось воспроизвести ($e). Откройте файл: $url';
+            playError = 'Не удалось воспроизвести ($e). Файл: ${store.mediaUrl(id, 'a.wav')}';
           });
         }
       }
@@ -186,6 +202,8 @@ class _ReportCardState extends State<_ReportCard> {
   Widget build(BuildContext context) {
     final x = widget.report;
     final store = context.reports;
+    final voice = x.hasAudio ? store.cachedMedia(x.id, 'a.wav') : null;
+    if (voice != null && !_prepared) unawaited(_prepare(voice));
     final isNew = x.status == ReportStatus.sent;
     final ago = DateTime.now().difference(x.createdAt);
     final when = ago.inMinutes < 1 ? 'только что' : (ago.inHours < 1 ? '${ago.inMinutes} мин назад' : hm(x.createdAt));
@@ -248,7 +266,7 @@ class _ReportCardState extends State<_ReportCard> {
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: _Remote(url: store.mediaUrl(x.id, f), width: 170, height: 124),
+                              child: _Photo(bytes: store.cachedMedia(x.id, f), width: 170, height: 124),
                             ),
                           ),
                         if (x.video != null)
@@ -260,10 +278,12 @@ class _ReportCardState extends State<_ReportCard> {
                           ),
                         if (x.hasAudio)
                           Btn(
-                            playing ? 'Остановить' : 'Голосовое · 0:${x.audioSeconds.toString().padLeft(2, '0')}',
+                            playing
+                          ? 'Остановить'
+                          : '${voice == null ? 'Голосовое загружается' : 'Голосовое'} · 0:${x.audioSeconds.toString().padLeft(2, '0')}',
                             icon: playing ? Icons.stop : Icons.play_arrow,
                             kind: BtnKind.dark,
-                            onPressed: () => _play(store.mediaUrl(x.id, 'a.wav')),
+                            onPressed: () => _play(store, x.id),
                           ),
                       ],
                     ),
@@ -327,63 +347,25 @@ class _ReportCardState extends State<_ReportCard> {
   }
 }
 
-/// A picture that may not be uploaded yet: the report appears first, files follow.
-/// Shows a spinner and asks again every 1.5 s (up to a minute) instead of a broken icon.
-class _Remote extends StatefulWidget {
-  const _Remote({required this.url, required this.width, required this.height});
+/// A photo from the store's memory; a spinner until it has been downloaded.
+class _Photo extends StatelessWidget {
+  const _Photo({required this.bytes, required this.width, required this.height});
 
-  final String url;
+  final Uint8List? bytes;
   final double width;
   final double height;
 
   @override
-  State<_Remote> createState() => _RemoteState();
-}
-
-class _RemoteState extends State<_Remote> {
-  int attempt = 0;
-  Timer? _t;
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.width,
-      height: widget.height,
-      child: Image.network(
-        widget.url,
-        key: ValueKey(attempt),
-        fit: BoxFit.cover,
-        cacheWidth: (widget.width * 2).round(),
-        loadingBuilder: (_, child, p) => p == null
-            ? child
-            : const ColoredBox(
+  Widget build(BuildContext context) => SizedBox(
+        width: width,
+        height: height,
+        child: bytes == null
+            ? const ColoredBox(
                 color: AA.gray100,
-                child: Center(
-                  child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5)),
-                ),
-              ),
-        errorBuilder: (_, _, _) {
-          if (attempt < 40) {
-            _t ??= Timer(const Duration(milliseconds: 1500), () {
-              _t = null;
-              if (mounted) setState(() => attempt++);
-            });
-            return const ColoredBox(
-              color: AA.gray100,
-              child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),
-            );
-          }
-          return const ColoredBox(color: AA.gray100, child: Icon(Icons.broken_image_outlined));
-        },
-      ),
-    );
-  }
+                child: Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),
+              )
+            : Image.memory(bytes!, fit: BoxFit.cover, cacheWidth: (width * 2).round(), gaplessPlayback: true),
+      );
 }
 
 /// Wraps the admin shell: starts the relay on desktop, polls, and shows a

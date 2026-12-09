@@ -5,6 +5,7 @@ import 'package:app_base/features/reports/data/relay_server.dart' show kRelayPor
 import 'package:app_base/features/reports/data/reports_backend.dart';
 import 'package:app_base/features/reports/domain/report.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -86,6 +87,47 @@ class ReportsStore extends ChangeNotifier {
 
   String mediaUrl(String id, String file) => backend.mediaUrl(id, file);
 
+  // Admin: photos and voice are downloaded as soon as a report shows up, so a tap
+  // shows or plays them from memory at once instead of starting a download.
+  final _media = <String, Uint8List>{};
+  final _mediaLoading = <String, Future<Uint8List?>>{};
+
+  Uint8List? cachedMedia(String id, String file) => _media['$id/$file'];
+
+  /// Downloads one file; while it is still being uploaded (404) it asks again
+  /// every second for up to a minute.
+  Future<Uint8List?> loadMedia(String id, String file) {
+    final key = '$id/$file';
+    final have = _media[key];
+    if (have != null) return Future.value(have);
+    return _mediaLoading[key] ??= () async {
+      try {
+        for (var i = 0; i < 60; i++) {
+          try {
+            final res = await http.get(Uri.parse(backend.mediaUrl(id, file))).timeout(const Duration(seconds: 20));
+            if (res.statusCode == 200 && res.bodyBytes.length > 44) {
+              _media[key] = res.bodyBytes;
+              notifyListeners();
+              return res.bodyBytes;
+            }
+          } catch (_) {}
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+        return null;
+      } finally {
+        unawaited(_mediaLoading.remove(key));
+      }
+    }();
+  }
+
+  void _prefetch(List<Report> list) {
+    for (final r in list.take(20)) {
+      for (final f in [...r.photos, if (r.hasAudio) 'a.wav']) {
+        if (_media['${r.id}/$f'] == null) unawaited(loadMedia(r.id, f));
+      }
+    }
+  }
+
   /// Uploads still running (photo, video, voice are sent while the worker types).
   int pendingUploads = 0;
   final _uploads = <Future<bool>>{};
@@ -156,6 +198,7 @@ class ReportsStore extends ChangeNotifier {
       reports = list;
       online = true;
       lastError = null;
+      if (_tab == null) _prefetch(list);
     } catch (e) {
       online = false;
       lastError = explain(e);

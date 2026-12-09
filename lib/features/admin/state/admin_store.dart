@@ -234,6 +234,7 @@ class AdminStore extends ChangeNotifier {
   void importBytes(Uint8List bytes, String name) {
     imported = parseRotationXlsx(bytes, name, directory: people);
     draft = null;
+    manualBeds.clear();
     log.add(LogEntry(DateTime.now(), kAdminUser,
         'Загружен файл $name: заезд ${imported!.arrivals.length}, выезд ${imported!.departures.length}, '
         'ошибок ${imported!.issues.where((i) => i.level == IssueLevel.block).length}, '
@@ -258,26 +259,212 @@ class AdminStore extends ChangeNotifier {
           if (missingFields(r).isNotEmpty) r,
       ];
 
-  /// Fills a missing cell of one arrival. The Excel file itself is not changed;
-  /// the draft is dropped, so the allocation is run again on the completed data.
+  /// Quick fill of one missing cell (pol / smena / lager) from the problem panel.
   void fillRow(String tab, {String? sex, String? shift, String? camp}) {
-    final list = imported;
-    if (list == null) return;
-    final i = list.arrivals.indexWhere((r) => r.tab == tab);
-    if (i < 0) return;
-    final row = list.arrivals[i].copyWith(sex: sex, shift: shift, camp: camp);
-    list.arrivals[i] = row;
-    if (missingFields(row).isEmpty) {
-      list.issues = [
-        for (final x in list.issues)
-          if (!(x.code == IssueCode.fields && x.text.startsWith('$tab '))) x,
+    final row = imported?.arrivals.where((r) => r.tab == tab).firstOrNull;
+    if (row == null) return;
+    editRow(row, row.copyWith(sex: sex, shift: shift, camp: camp), isOut: false);
+  }
+
+  /// Issues of one row: same line, and the same sheet or the tab at the start of the text.
+  List<ImportIssue> issuesOf(RotationRow r) => [
+        for (final i in imported?.issues ?? const <ImportIssue>[])
+          if (i.line == r.line &&
+              (i.sheet == r.sheet || (r.tab.isNotEmpty && (i.text.startsWith('${r.tab} ') || i.text.startsWith('${r.tab}:')))))
+            i,
       ];
+
+  /// Rows the commandant should look at: with a remark, held back by an error, or
+  /// with empty cells. Only these can be edited and placed by hand.
+  List<ProblemRow> get problemRows {
+    final list = imported;
+    if (list == null) return const [];
+    return [
+      for (final h in list.held) ProblemRow(h.row, isOut: h.isOut, held: true, issues: issuesOf(h.row), missing: const []),
+      for (final r in list.arrivals)
+        if (issuesOf(r).isNotEmpty || missingFields(r).isNotEmpty)
+          ProblemRow(r, isOut: false, held: false, issues: issuesOf(r), missing: missingFields(r)),
+      for (final r in list.departures)
+        if (issuesOf(r).isNotEmpty) ProblemRow(r, isOut: true, held: false, issues: issuesOf(r), missing: const []),
+    ];
+  }
+
+  static String _d(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
+
+  /// The same checks the parser makes, for one corrected row.
+  List<ImportIssue> _checkRow(RotationList list, RotationRow r, bool isOut) {
+    final sheet = r.sheet.isEmpty ? (isOut ? 'Выезд' : 'Заезд') : r.sheet;
+    final out = <ImportIssue>[];
+    void add(IssueLevel l, String t, IssueCode c) => out.add(ImportIssue(l, sheet, r.line, t, code: c));
+    if (r.tab.isEmpty) {
+      add(IssueLevel.block, 'Пустой табельный номер (${r.name})', IssueCode.tab);
+      return out;
     }
-    draft = null;
+    final who = '${r.tab} ${r.name}';
+    if ((isOut ? list.departures : list.arrivals).any((x) => x.tab == r.tab)) {
+      add(IssueLevel.block, 'Повтор табельного номера ${r.tab}', IssueCode.tab);
+    }
+    if (r.from != null && r.to != null && !r.from!.isBefore(r.to!)) {
+      add(IssueLevel.block, '$who: дата выезда ${_d(r.to!)} не позже даты заезда ${_d(r.from!)}', IssueCode.interval);
+    }
+    final main = list.date.year > 2000 ? list.date : null;
+    final day = isOut ? r.to : r.from;
+    if (main != null && day != null && day != main) {
+      add(IssueLevel.block,
+          '$who: дата ${isOut ? 'выезда' : 'заезда'} ${_d(day)}, а у остальных ${_d(main)}. В одном файле только одна пересменка',
+          IssueCode.date);
+    }
+    if (!isOut) {
+      for (final f in missingFields(r)) {
+        add(IssueLevel.warn, '$who: «${fieldTitles[f]}» — пусто. Человек попадёт в «Без места» до уточнения', IssueCode.fields);
+      }
+      if (people[r.tab] == null && !r.isNew) {
+        add(IssueLevel.warn, '$who: нет в справочнике сотрудников, будет заселён как новый', IssueCode.directory);
+      }
+      if (r.to == null) add(IssueLevel.warn, '$who: нет даты выезда, поставим +15 дней', IssueCode.interval);
+    }
+    return out;
+  }
+
+  /// Replaces a row with the commandant's correction (the Excel file is not changed),
+  /// checks it again and, if the allocation was already computed, recomputes it so the
+  /// room is visible at once. Returns the blocking problem, if one is left.
+  String? editRow(RotationRow original, RotationRow updated, {required bool isOut}) {
+    final list = imported;
+    if (list == null) return null;
+    final old = issuesOf(original);
+    list.arrivals.remove(original);
+    list.departures.remove(original);
+    list.held = [for (final h in list.held) if (!identical(h.row, original)) h];
+    list.issues = [for (final i in list.issues) if (!old.contains(i)) i];
+    final fresh = _checkRow(list, updated, isOut);
+    list.issues = [...list.issues, ...fresh];
+    final block = fresh.where((i) => i.level == IssueLevel.block).firstOrNull;
+    if (block != null) {
+      list.held = [...list.held, HeldRow(updated, isOut: isOut)];
+    } else {
+      (isOut ? list.departures : list.arrivals).add(updated);
+    }
+    if (original.tab != updated.tab) manualBeds.remove(original.tab);
+    final changes = [
+      if (original.tab != updated.tab) 'таб. № ${original.tab.isEmpty ? '—' : original.tab} → ${updated.tab}',
+      if (original.name != updated.name) 'ФИО',
+      if (original.sex != updated.sex) 'пол ${updated.sex}',
+      if (original.shift != updated.shift) 'смена ${updated.shift.toLowerCase()}',
+      if (original.camp != updated.camp) campShort(updated.camp),
+      if (original.from != updated.from && updated.from != null) 'заезд ${_d(updated.from!)}',
+      if (original.to != updated.to && updated.to != null) 'выезд ${_d(updated.to!)}',
+      if (original.dept != updated.dept) 'подразделение',
+      if (original.note != updated.note) updated.isNew ? 'новый сотрудник' : 'не новый',
+    ];
     log.add(LogEntry(DateTime.now(), kAdminUser,
-        'Дозаполнено в файле ${list.fileName}: ${row.name} ($tab) — '
-        '${[if (sex != null) 'пол $sex', if (shift != null) 'смена ${shift.toLowerCase()}', if (camp != null) campShort(camp)].join(', ')}'));
+        'Исправлено в файле ${list.fileName}: ${updated.name} (${updated.tab}) — ${changes.isEmpty ? 'без изменений' : changes.join(', ')}. Excel не менялся.'));
+    final hadDraft = draft != null;
+    draft = null;
+    if (hadDraft && !list.blocked) {
+      runAllocation();
+    } else {
+      _changed();
+    }
+    return block?.text;
+  }
+
+  // ------------------------------------------------- manual bed in the draft
+
+  /// tab → bed chosen by the commandant for a problem row. Survives a re-run.
+  final Map<String, String> manualBeds = {};
+
+  Person? draftPerson(String tab) {
+    final d = draft;
+    if (d == null) return null;
+    return d.placed.where((x) => x.person.id == tab).firstOrNull?.person ??
+        d.returned.where((x) => x.person.id == tab).firstOrNull?.person ??
+        d.noPlace.where((x) => x.person.id == tab).firstOrNull?.person;
+  }
+
+  String? draftBedOf(String tab) => draft?.stays.entries.where((e) => e.value.personId == tab).firstOrNull?.key;
+
+  NoPlace? draftNoPlace(String tab) => draft?.noPlace.where((x) => x.person.id == tab).firstOrNull;
+
+  static String bedLabel(String bedId) {
+    final i = bedId.lastIndexOf('-');
+    return i < 0 ? bedId : '${bedId.substring(0, i)}, кровать ${bedId.substring(i + 1)}';
+  }
+
+  Person? _anyPerson(String id) => people[id] ?? draft?.newPeople[id] ?? _draftExtra[id];
+
+  /// Free beds of the draft that do not break the rules for [p]: same camp, a men's
+  /// or women's room to match, no repair, nobody of the other shift in the room,
+  /// no bed fixed for someone else. The corpus the rules suggest comes first.
+  List<Bed> freeBedsFor(Person p) {
+    final d = draft;
+    if (d == null) return const [];
+    final shiftsInRoom = <String, Set<String>>{};
+    for (final st in d.stays.values) {
+      final room = model.bedById[st.bedId]?.roomId;
+      final other = _anyPerson(st.personId);
+      if (room != null && other != null && other.id != p.id) shiftsInRoom.putIfAbsent(room, () => {}).add(other.shift);
+    }
+    final best = model.corpusFor(p);
+    final out = <Bed>[
+      for (final b in model.beds)
+        if (!d.stays.containsKey(b.id) || d.stays[b.id]!.personId == p.id)
+          if (model.roomById[b.roomId] case final room?)
+            if (!room.repair &&
+                room.camp == p.camp &&
+                room.female == p.female &&
+                (b.fixedTab == null || b.isFixedFor(p.id)) &&
+                (shiftsInRoom[room.id] ?? const {}).every((s) => s == p.shift))
+              b,
+    ];
+    out.sort((a, b) {
+      final ca = model.roomById[a.roomId]!.corpus == best ? 0 : 1;
+      final cb = model.roomById[b.roomId]!.corpus == best ? 0 : 1;
+      return ca != cb ? ca - cb : a.id.compareTo(b.id);
+    });
+    return out;
+  }
+
+  /// Puts a problem row's person on a bed by hand (only in the draft until confirmed).
+  void chooseBed(String tab, String bedId) {
+    manualBeds[tab] = bedId;
+    if (draftBedOf(tab) == bedId) return;
+    final p = draftPerson(tab);
+    log.add(LogEntry(DateTime.now(), kAdminUser, 'Вручную выбрана кровать ${bedLabel(bedId)}: ${p?.name ?? tab} ($tab)'));
+    _applyManual();
     _changed();
+  }
+
+  void _applyManual() {
+    final d = draft;
+    if (d == null) return;
+    for (final e in manualBeds.entries) {
+      final tab = e.key;
+      final bedId = e.value;
+      final occupant = d.stays[bedId];
+      if (occupant != null && occupant.personId != tab) continue;
+      final person = draftPerson(tab);
+      if (person == null) continue;
+      // The row may have been corrected since (sex, camp, shift): a bed that breaks
+      // the rules now is dropped and the algorithm's choice stays.
+      if (!freeBedsFor(person).any((b) => b.id == bedId)) continue;
+      final row = imported?.arrivals.where((r) => r.tab == tab).firstOrNull;
+      var from = row?.from ?? d.date;
+      var to = row?.to ?? from.add(const Duration(days: 15));
+      final cur = d.stays.entries.where((x) => x.value.personId == tab).firstOrNull;
+      if (cur != null) {
+        from = cur.value.from;
+        to = cur.value.to;
+        d.stays.remove(cur.key);
+      }
+      const why = ['Комендант выбрал кровать вручную'];
+      d.stays[bedId] = Stay(bedId: bedId, personId: tab, from: from, to: to, source: StaySource.manual, why: why);
+      final pl = Placement(person: person, bedId: bedId, why: why);
+      d.placed.removeWhere((x) => x.person.id == tab);
+      d.returned.removeWhere((x) => x.person.id == tab);
+      d.noPlace.removeWhere((x) => x.person.id == tab);
+      d.placed.add(pl);
+    }
   }
 
   void importDemo(String name) => importBytes(_demoFiles[name]!, name);
@@ -285,6 +472,7 @@ class AdminStore extends ChangeNotifier {
   void clearImport() {
     imported = null;
     draft = null;
+    manualBeds.clear();
     _changed();
   }
 
@@ -308,6 +496,7 @@ class AdminStore extends ChangeNotifier {
     }
     draft = Allocator(model, state, extra: ex).run(list);
     _draftExtra = ex;
+    _applyManual();
     _changed();
   }
 
@@ -329,6 +518,7 @@ class AdminStore extends ChangeNotifier {
         '${codes > 0 ? ' Коды доступа подготовлены автоматически: $codes.' : ''}'));
     imported = null;
     draft = null;
+    manualBeds.clear();
     _changed();
     recomputeForecast();
   }
@@ -679,4 +869,17 @@ extension on BuildContext {
 
 extension AdminContext on BuildContext {
   AdminStore get admin => AdminScope.of(this);
+}
+
+/// One row the import screen lets the commandant correct.
+class ProblemRow {
+  const ProblemRow(this.row, {required this.isOut, required this.held, required this.issues, required this.missing});
+
+  final RotationRow row;
+  final bool isOut;
+
+  /// Not in the lists because of a blocking error: will not be settled until corrected.
+  final bool held;
+  final List<ImportIssue> issues;
+  final List<String> missing;
 }

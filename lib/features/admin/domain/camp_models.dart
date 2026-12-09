@@ -123,9 +123,13 @@ class RotationRow {
     required this.from,
     required this.to,
     required this.note,
+    this.sheet = '',
   });
 
   final int line;
+
+  /// Sheet the row came from («Заезд», «Выезд» or the only sheet).
+  final String sheet;
   final String tab;
   final String name;
   final String sex;
@@ -139,19 +143,41 @@ class RotationRow {
 
   bool get isNew => note.toLowerCase().contains('нов');
 
-  RotationRow copyWith({String? sex, String? shift, String? camp}) => RotationRow(
+  RotationRow copyWith({
+    String? tab,
+    String? name,
+    String? sex,
+    String? dept,
+    String? position,
+    String? shift,
+    String? camp,
+    DateTime? from,
+    DateTime? to,
+    String? note,
+  }) =>
+      RotationRow(
         line: line,
-        tab: tab,
-        name: name,
+        sheet: sheet,
+        tab: tab ?? this.tab,
+        name: name ?? this.name,
         sex: sex ?? this.sex,
-        dept: dept,
-        position: position,
+        dept: dept ?? this.dept,
+        position: position ?? this.position,
         shift: shift ?? this.shift,
         camp: camp ?? this.camp,
-        from: from,
-        to: to,
-        note: note,
+        from: from ?? this.from,
+        to: to ?? this.to,
+        note: note ?? this.note,
       );
+}
+
+/// A row that did not get into the lists because of a blocking error (empty or
+/// repeated tab, wrong dates). Kept so the commandant can correct it in the app.
+class HeldRow {
+  const HeldRow(this.row, {required this.isOut});
+
+  final RotationRow row;
+  final bool isOut;
 }
 
 enum IssueLevel { block, warn }
@@ -177,7 +203,8 @@ class RotationList {
     required this.departures,
     required this.columns,
     this.issues = const [],
-  });
+    List<HeldRow>? held,
+  }) : held = held ?? [];
 
   final String fileName;
   final DateTime date;
@@ -186,6 +213,7 @@ class RotationList {
 
   final Map<String, String> columns;
   List<ImportIssue> issues;
+  List<HeldRow> held;
 
   bool get blocked => issues.any((i) => i.level == IssueLevel.block);
   int get newcomers => arrivals.where((r) => r.isNew).length;

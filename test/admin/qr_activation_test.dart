@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   autoIssueTest();
   fillMissingTest();
+  editAndPlaceTest();
   test('One-time QR activation code works end-to-end and cannot be reused', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
@@ -146,9 +147,9 @@ void fillMissingTest() {
     SharedPreferences.setMockInitialValues({});
     final admin = AdminStore(await SharedPreferences.getInstance());
     await admin.load();
-    const row = RotationRow(
+    final row = RotationRow(
       line: 5, tab: '9001', name: 'Тестов Тест', sex: '', dept: 'Рудник', position: '', shift: '', camp: '',
-      from: null, to: null, note: 'новый',
+      from: DateTime(2027, 1, 19), to: DateTime(2027, 2, 3), note: 'новый', sheet: 'Заезд',
     );
     admin.imported = RotationList(
       fileName: 'x.xlsx',
@@ -171,5 +172,59 @@ void fillMissingTest() {
     expect(admin.incompleteRows, isEmpty);
     expect(admin.imported!.issues, isEmpty);
     expect(admin.log.last.text, contains('Тестов Тест'));
+  });
+}
+
+void editAndPlaceTest() {
+  test('A held row (empty tab) is corrected in the app, gets a room after re-run, and can be moved by hand', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final admin = AdminStore(await SharedPreferences.getInstance());
+    await admin.load();
+    admin.importDemo('Вахта_2027-01-19.xlsx');
+    final list = admin.imported!;
+    expect(list.blocked, isFalse);
+    // Simulate a broken line: empty tab number, held back by the parser.
+    final date = list.date;
+    final broken = RotationRow(
+      line: 99, sheet: 'Заезд', tab: '', name: 'Новиков Пётр', sex: 'М', dept: 'Рудник', position: 'Горнорабочий',
+      shift: 'Дневная', camp: kPioneer, from: date, to: date.add(const Duration(days: 15)), note: 'новый',
+    );
+    list.held = [HeldRow(broken, isOut: false)];
+    list.issues = [...list.issues, const ImportIssue(IssueLevel.block, 'Заезд', 99, 'Пустой табельный номер (Новиков Пётр)', code: IssueCode.tab)];
+    expect(admin.problemRows.where((p) => p.held), hasLength(1));
+    expect(admin.imported!.blocked, isTrue);
+
+    // Correct the tab: the row joins the arrivals, the file is no longer blocked.
+    expect(admin.editRow(broken, broken.copyWith(tab: '9100'), isOut: false), isNull);
+    expect(admin.imported!.blocked, isFalse);
+    expect(admin.imported!.arrivals.any((r) => r.tab == '9100'), isTrue);
+
+    admin.runAllocation();
+    final auto = admin.draftBedOf('9100');
+    expect(auto, isNotNull, reason: 'a new man on the day shift fits somewhere');
+    final p = admin.draftPerson('9100')!;
+    final options = admin.freeBedsFor(p);
+    expect(options, isNotEmpty);
+    for (final b in options) {
+      final room = admin.model.roomById[b.roomId]!;
+      expect(room.female, isFalse);
+      expect(room.camp, kPioneer);
+      expect(room.repair, isFalse);
+    }
+    final other = options.firstWhere((b) => b.id != auto);
+    admin.chooseBed('9100', other.id);
+    expect(admin.draftBedOf('9100'), other.id);
+    expect(admin.draft!.stays.values.where((st) => st.personId == '9100'), hasLength(1));
+
+    // Changing sex of the problem row re-runs the allocation and keeps rules:
+    // the hand-picked men's bed no longer fits, so the person moves to a women's room.
+    final row = admin.imported!.arrivals.firstWhere((r) => r.tab == '9100');
+    admin.editRow(row, row.copyWith(sex: 'Ж'), isOut: false);
+    expect(admin.draft, isNotNull);
+    final now = admin.draftBedOf('9100');
+    if (now != null) {
+      expect(admin.model.roomById[admin.model.bedById[now]!.roomId]!.female, isTrue);
+    }
   });
 }

@@ -107,6 +107,7 @@ RotationList parseRotationXlsx(
   final departures = <RotationRow>[];
   final issues = <ImportIssue>[];
   final columns = <String, String>{};
+  final held = <HeldRow>[];
   DateTime? date;
 
   final hasNamedSheets = book.keys.any((name) {
@@ -192,6 +193,7 @@ RotationList parseRotationXlsx(
       final tab = at(r, 'tab').replaceAll(RegExp(r'\s'), '');
       final row = RotationRow(
         line: line,
+        sheet: sheetName,
         tab: tab,
         name: at(r, 'name'),
         sex: _sex(at(r, 'sex')),
@@ -211,6 +213,7 @@ RotationList parseRotationXlsx(
             line,
             'Пустой табельный номер (${row.name})', code: IssueCode.tab),
         );
+        held.add(HeldRow(row, isOut: isOut));
         continue;
       }
       if (!seen.add(tab)) {
@@ -221,6 +224,7 @@ RotationList parseRotationXlsx(
             line,
             'Повтор табельного номера $tab', code: IssueCode.tab),
         );
+        held.add(HeldRow(row, isOut: isOut));
         continue;
       }
       final from = row.from;
@@ -233,6 +237,7 @@ RotationList parseRotationXlsx(
             line,
             '$tab ${row.name}: дата выезда ${_dm(to)} не позже даты заезда ${_dm(from)}', code: IssueCode.interval),
         );
+        held.add(HeldRow(row, isOut: isOut));
         continue;
       }
       final known = directory[tab];
@@ -359,6 +364,7 @@ RotationList parseRotationXlsx(
     departures: departures,
     columns: columns,
     issues: issues,
+    held: held,
   );
 }
 

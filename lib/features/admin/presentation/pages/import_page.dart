@@ -286,6 +286,9 @@ class _ImportPageState extends State<ImportPage> {
           Rule('Черновик расселения ${dmy(draft.date)}'),
           _DraftSummary(draft: draft),
           const SizedBox(height: 20),
+          // Problem rows stay in sight after the allocation: where each will live, and
+          // a hand-picked bed if needed.
+          _Incomplete(list: list),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -744,7 +747,7 @@ class _Quality extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 20),
-      _Incomplete(list: list),
+      if (draft == null) _Incomplete(list: list),
       _Checks(list: list, found: found, need: need, okRows: okRows, totalRows: totalRows),
       if (draft == null && shortage.isNotEmpty) ...[
         const SizedBox(height: 20),
@@ -787,8 +790,9 @@ class _Quality extends StatelessWidget {
   }
 }
 
-/// Empty cells in the file: say what will happen and let the commandant fill them
-/// in right here, before the allocation runs.
+/// Rows with a remark, held back by an error or with empty cells: explain what will
+/// happen, let the commandant correct any field and, once the draft exists, show the
+/// room and allow choosing another bed. Rows without problems are not editable here.
 class _Incomplete extends StatelessWidget {
   const _Incomplete({required this.list});
 
@@ -804,34 +808,38 @@ class _Incomplete extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.admin;
-    final rows = s.incompleteRows;
+    final rows = s.problemRows;
     if (rows.isEmpty) return const SizedBox.shrink();
+    final held = rows.where((r) => r.held).length;
     return Padding(
       padding: const EdgeInsets.only(bottom: 20),
       child: Panel(
         color: Colors.white,
-        border: AA.orange,
+        border: held > 0 ? AA.avariya : AA.orange,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.edit_note, size: 30, color: AA.orange),
+            Icon(Icons.edit_note, size: 30, color: held > 0 ? AA.avariya : AA.orange),
             const SizedBox(width: 12),
             Expanded(
-              child: Text('В файле не хватает данных: ${rows.length} чел.',
+              child: Text('Проблемные строки: ${rows.length}${held > 0 ? ' · не попадут в расселение: $held' : ''}',
                   style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
             ),
           ]),
           const SizedBox(height: 8),
-          const Text(
-            'Пол, смена и лагерь нужны, чтобы понять, куда селить. Этих людей нет в справочнике, поэтому без данных они '
-            'попадут в «Без места». Выберите значения ниже (файл Excel не меняется) или исправьте его и загрузите заново.',
-            style: TextStyle(fontSize: 15, height: 1.45, color: AA.darkGray),
+          Text(
+            s.draft == null
+                ? 'Исправьте прямо здесь любое поле: таб. №, ФИО, пол, смену, лагерь, даты. Excel не меняется. '
+                    'После «Запустить расселение» у каждой строки появится комната, её можно поменять вручную.'
+                : 'Под каждой строкой видно, куда человек попадёт. После правки расселение пересчитывается само. '
+                    'Комнату можно выбрать вручную: показываем только кровати, которые не нарушают правила.',
+            style: const TextStyle(fontSize: 15, height: 1.45, color: AA.darkGray),
           ),
           const SizedBox(height: 14),
-          for (final r in rows.take(12)) _FillRow(row: r, titles: _titles, options: _options),
-          if (rows.length > 12)
+          for (final r in rows.take(15)) _ProblemTile(item: r, titles: _titles, options: _options),
+          if (rows.length > 15)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('и ещё ${rows.length - 12}: заполните эти, затем появятся следующие',
+              child: Text('и ещё ${rows.length - 15}: исправьте эти, затем появятся следующие',
                   style: const TextStyle(fontSize: 14, color: AA.gray)),
             ),
         ]),
@@ -840,43 +848,298 @@ class _Incomplete extends StatelessWidget {
   }
 }
 
-class _FillRow extends StatelessWidget {
-  const _FillRow({required this.row, required this.titles, required this.options});
+class _ProblemTile extends StatelessWidget {
+  const _ProblemTile({required this.item, required this.titles, required this.options});
 
-  final RotationRow row;
+  final ProblemRow item;
   final Map<String, String> titles;
   final Map<String, List<String>> options;
 
   @override
   Widget build(BuildContext context) {
     final s = context.admin;
-    final missing = s.missingFields(row);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Wrap(spacing: 18, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(
-          width: 250,
-          child: Text('${row.name.isEmpty ? 'Без ФИО' : row.name} · ${row.tab}',
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-        ),
-        for (final f in missing)
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('${titles[f]}: ', style: const TextStyle(fontSize: 15, color: AA.gray)),
-            for (final o in options[f]!)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Btn(
-                  f == 'camp' ? campShort(o) : o,
-                  kind: BtnKind.ghost,
-                  onPressed: () => switch (f) {
-                    'sex' => s.fillRow(row.tab, sex: o),
-                    'shift' => s.fillRow(row.tab, shift: o),
-                    _ => s.fillRow(row.tab, camp: o),
-                  },
+    final r = item.row;
+    final blocks = item.issues.where((i) => i.level == IssueLevel.block).toList();
+    final bed = s.draftBedOf(r.tab);
+    final noPlace = s.draftNoPlace(r.tab);
+    final manual = s.manualBeds[r.tab] == bed && bed != null;
+    final canPlace = s.draft != null && !item.held && !item.isOut && s.draftPerson(r.tab) != null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: AA.gray100,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: blocks.isNotEmpty ? AA.avariya : AA.gray200),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(
+              '${r.name.isEmpty ? 'Без ФИО' : r.name} · ${r.tab.isEmpty ? 'нет таб. №' : r.tab}'
+              '${item.isOut ? ' · выезд' : ''} · строка ${r.line}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (item.held) const Tag('Не попадёт в расселение', color: AA.avariya, filled: true),
+          const SizedBox(width: 8),
+          Btn('Изменить', icon: Icons.edit_outlined, small: true, onPressed: () => _edit(context, s)),
+        ]),
+        for (final i in item.issues.take(3))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('• ${i.text}',
+                style: TextStyle(fontSize: 14, height: 1.35, color: i.level == IssueLevel.block ? AA.avariya : AA.darkGray)),
+          ),
+        if (item.missing.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 16, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            for (final f in item.missing)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${titles[f]}: ', style: const TextStyle(fontSize: 15, color: AA.gray)),
+                for (final o in options[f]!)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Btn(
+                      f == 'camp' ? campShort(o) : o,
+                      kind: BtnKind.ghost,
+                      small: true,
+                      onPressed: () => switch (f) {
+                        'sex' => s.fillRow(r.tab, sex: o),
+                        'shift' => s.fillRow(r.tab, shift: o),
+                        _ => s.fillRow(r.tab, camp: o),
+                      },
+                    ),
+                  ),
+              ]),
+          ]),
+        ],
+        if (!item.isOut && !item.held) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(
+              s.draft == null ? Icons.schedule : (bed != null ? Icons.bed_outlined : Icons.report_outlined),
+              size: 20,
+              color: s.draft == null ? AA.gray : (bed != null ? AA.norma : AA.avariya),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.draft == null
+                    ? 'Комната станет видна после «Запустить расселение»'
+                    : bed != null
+                        ? 'Попадёт: ${AdminStore.bedLabel(bed)}${manual ? ' (выбрано вручную)' : ''}'
+                        : 'Без места: ${noPlace?.reason ?? 'нет подходящей кровати'}',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: s.draft == null ? AA.gray : (bed != null ? AA.norma : AA.avariya),
                 ),
               ),
+            ),
+            if (canPlace)
+              Btn(bed == null ? 'Выбрать кровать' : 'Другая кровать', icon: Icons.swap_horiz, small: true,
+                  onPressed: () => _pickBed(context, s)),
           ]),
+        ],
       ]),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, AdminStore s) async {
+    final updated = await showDialog<RotationRow>(
+      context: context,
+      builder: (_) => _EditRowDialog(row: item.row, isOut: item.isOut),
+    );
+    if (updated == null) return;
+    final err = s.editRow(item.row, updated, isOut: item.isOut);
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Строка всё ещё с ошибкой: $err')));
+    }
+  }
+
+  Future<void> _pickBed(BuildContext context, AdminStore s) async {
+    final p = s.draftPerson(item.row.tab);
+    if (p == null) return;
+    final beds = s.freeBedsFor(p);
+    final best = s.model.corpusFor(p);
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text('Кровать для ${p.name}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
+        content: SizedBox(
+          width: 560,
+          height: 460,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              '${p.female ? 'Женские' : 'Мужские'} комнаты, ${campShort(p.camp)}, без жильцов другой смены (${p.shift.toLowerCase()}). '
+              'По правилам подходит корпус $best, он сверху.',
+              style: const TextStyle(fontSize: 14, height: 1.4, color: AA.gray),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: beds.isEmpty
+                  ? const Center(child: Text('Свободных кроватей по правилам нет', style: TextStyle(fontSize: 16, color: AA.avariya)))
+                  : ListView.separated(
+                      itemCount: beds.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final b = beds[i];
+                        final room = s.model.roomById[b.roomId]!;
+                        return ListTile(
+                          leading: Icon(Icons.bed_outlined, color: room.corpus == best ? AA.norma : AA.gray),
+                          title: Text(AdminStore.bedLabel(b.id), style: const TextStyle(fontSize: 16)),
+                          subtitle: Text('Корпус ${room.corpus}, ${room.floor} этаж${room.corpus == best ? ' · по правилам' : ''}'),
+                          onTap: () => Navigator.pop(ctx, b.id),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+        actions: [Btn('Отмена', kind: BtnKind.ghost, onPressed: () => Navigator.pop(ctx))],
+      ),
+    );
+    if (chosen != null) s.chooseBed(item.row.tab, chosen);
+  }
+}
+
+/// Every field of one row. Returns the corrected row; the file is not changed.
+class _EditRowDialog extends StatefulWidget {
+  const _EditRowDialog({required this.row, required this.isOut});
+
+  final RotationRow row;
+  final bool isOut;
+
+  @override
+  State<_EditRowDialog> createState() => _EditRowDialogState();
+}
+
+class _EditRowDialogState extends State<_EditRowDialog> {
+  late final _tab = TextEditingController(text: widget.row.tab);
+  late final _name = TextEditingController(text: widget.row.name);
+  late final _dept = TextEditingController(text: widget.row.dept);
+  late final _position = TextEditingController(text: widget.row.position);
+  late String sex = widget.row.sex;
+  late String shift = widget.row.shift;
+  late String camp = widget.row.camp;
+  late DateTime? from = widget.row.from;
+  late DateTime? to = widget.row.to;
+  late bool isNew = widget.row.isNew;
+
+  @override
+  void dispose() {
+    _tab.dispose();
+    _name.dispose();
+    _dept.dispose();
+    _position.dispose();
+    super.dispose();
+  }
+
+  Widget _choice(String title, List<String> values, String value, ValueChanged<String> set, [String Function(String)? label]) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(children: [
+        SizedBox(width: 130, child: Text(title, style: const TextStyle(fontSize: 15, color: AA.gray))),
+        for (final v in values)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Btn(label?.call(v) ?? v, small: true, kind: v == value ? BtnKind.dark : BtnKind.outline, onPressed: () => setState(() => set(v))),
+          ),
+        if (value.isEmpty) const Text('не указано', style: TextStyle(fontSize: 14, color: AA.avariya)),
+      ]),
+    );
+  }
+
+  Widget _date(String title, DateTime? value, ValueChanged<DateTime> set) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(children: [
+        SizedBox(width: 130, child: Text(title, style: const TextStyle(fontSize: 15, color: AA.gray))),
+        Btn(
+          value == null ? 'Выбрать дату' : '${value.day.toString().padLeft(2, '0')}.${value.month.toString().padLeft(2, '0')}.${value.year}',
+          icon: Icons.event,
+          small: true,
+          onPressed: () async {
+            final d = await showDatePicker(
+              context: context,
+              initialDate: value ?? DateTime(2027, 1, 19),
+              firstDate: DateTime(2024),
+              lastDate: DateTime(2030),
+            );
+            if (d != null) setState(() => set(d));
+          },
+        ),
+      ]),
+    );
+  }
+
+  Widget _text(String title, TextEditingController c) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(children: [
+          SizedBox(width: 130, child: Text(title, style: const TextStyle(fontSize: 15, color: AA.gray))),
+          Expanded(child: TextField(controller: c, style: const TextStyle(fontSize: 16))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      title: Text('Исправить строку ${widget.row.line}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
+      content: SizedBox(
+        width: 600,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 14),
+              child: Text('Файл Excel не меняется. Изменения видны в журнале.', style: TextStyle(fontSize: 14, color: AA.gray)),
+            ),
+            _text('Таб. №', _tab),
+            _text('ФИО', _name),
+            if (!widget.isOut) ...[
+              _choice('Пол', const ['М', 'Ж'], sex, (v) => sex = v),
+              _choice('Смена', const ['Дневная', 'Ночная'], shift, (v) => shift = v),
+              _choice('Лагерь', const [kPioneer, kCamp2700], camp, (v) => camp = v, campShort),
+              _date('Заезд', from, (d) => from = d),
+            ],
+            _date('Выезд', to, (d) => to = d),
+            if (!widget.isOut) ...[
+              _text('Подразделение', _dept),
+              _text('Должность', _position),
+              Row(children: [
+                const SizedBox(width: 130, child: Text('Новый', style: TextStyle(fontSize: 15, color: AA.gray))),
+                Switch(value: isNew, onChanged: (v) => setState(() => isNew = v)),
+                const Text('своей кровати ещё нет', style: TextStyle(fontSize: 14, color: AA.gray)),
+              ]),
+            ],
+          ]),
+        ),
+      ),
+      actions: [
+        Btn('Отмена', kind: BtnKind.ghost, onPressed: () => Navigator.pop(context)),
+        Btn('Сохранить', icon: Icons.check, kind: BtnKind.primary, onPressed: () {
+          final note = isNew
+              ? (widget.row.isNew ? widget.row.note : 'новый')
+              : (widget.row.isNew ? '' : widget.row.note);
+          Navigator.pop(
+            context,
+            widget.row.copyWith(
+              tab: _tab.text.replaceAll(RegExp(r'\s'), ''),
+              name: _name.text.trim(),
+              sex: sex,
+              shift: shift,
+              camp: camp,
+              from: from,
+              to: to,
+              dept: _dept.text.trim(),
+              position: _position.text.trim(),
+              note: note,
+            ),
+          );
+        }),
+      ],
     );
   }
 }
