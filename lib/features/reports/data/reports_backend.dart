@@ -122,7 +122,9 @@ class SupabaseBackend implements ReportsBackend {
 
   static const bucket = 'report-media';
 
-  Map<String, String> get _auth => {'apikey': key, 'Authorization': 'Bearer $key'};
+  Map<String, String> get _auth => key.startsWith('eyJ')
+      ? {'apikey': key, 'Authorization': 'Bearer $key'}
+      : {'apikey': key}; // sb_publishable_* is not a JWT
 
   static Report _fromRow(Map<String, dynamic> r) => Report.fromJson({
         'id': r['id'],
