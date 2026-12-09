@@ -30,6 +30,7 @@ class _AdminReportsPageState extends State<AdminReportsPage> {
   @override
   void initState() {
     super.initState();
+    _Voice.warmUp();
     unawaited(
       relayAddresses().then((v) {
         if (mounted) setState(() => ips = v);
@@ -137,68 +138,58 @@ class _ReportCard extends StatefulWidget {
   State<_ReportCard> createState() => _ReportCardState();
 }
 
-class _ReportCardState extends State<_ReportCard> {
-  AudioPlayer? _player;
-  bool playing = false;
-  String? playError;
+/// One audio player for the whole app. Several players (one per report) make the
+/// Windows plugin send events from a non-platform thread and can crash the app, so
+/// only one exists, created once and only when somebody opens the reports page.
+class _Voice {
+  static AudioPlayer? _player;
 
-  @override
-  void dispose() {
-    unawaited(_player?.dispose());
-    super.dispose();
+  /// Report whose voice is playing now, or null.
+  static final playing = ValueNotifier<String?>(null);
+  static bool _busy = false;
+
+  static AudioPlayer get player => _player ??= AudioPlayer()
+    ..onPlayerComplete.listen((_) => playing.value = null);
+
+  static void warmUp() {
+    player;
   }
 
-  bool _prepared = false;
-  Future<void>? _preparing;
-  bool _busy = false;
-
-  AudioPlayer get _p => _player ??= AudioPlayer()
-    ..onPlayerComplete.listen((_) {
-      if (mounted) setState(() => playing = false);
-    });
-
-  /// Loads the voice into the player as soon as its bytes are here, so the tap only
-  /// has to press play.
-  Future<void> _prepare(Uint8List bytes) => _preparing ??= () async {
-        try {
-          await _p.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
-          _prepared = true;
-        } catch (_) {
-          _prepared = false;
-        }
-      }();
-
-  /// One tap = one playback. Taps while it is starting are ignored; a tap while it
-  /// plays stops it. Never two sounds at once.
-  Future<void> _play(ReportsStore store, String id) async {
-    if (_busy) return;
-    if (playing) {
-      await _p.stop();
-      if (mounted) setState(() => playing = false);
-      return;
+  /// One tap = one playback: taps while it is starting are ignored, a tap on the
+  /// playing report stops it, a tap on another one switches to it.
+  static Future<String?> toggle(ReportsStore store, String id) async {
+    if (_busy) return null;
+    final p = player;
+    if (playing.value == id) {
+      await p.stop();
+      playing.value = null;
+      return null;
     }
     _busy = true;
-    setState(() {
-      playing = true;
-      playError = null;
-    });
     try {
       final bytes = store.cachedMedia(id, 'a.wav') ?? await store.loadMedia(id, 'a.wav');
-      if (bytes == null) throw Exception('голосовое ещё не загрузилось с телефона');
-      await _prepare(bytes);
-      if (!_prepared) throw Exception('плеер не открыл файл');
-      await _p.seek(Duration.zero);
-      await _p.resume();
+      if (bytes == null) return 'голосовое ещё не загрузилось с телефона';
+      await p.stop();
+      await p.setSource(BytesSource(bytes, mimeType: 'audio/wav'));
+      playing.value = id;
+      await p.resume();
+      return null;
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          playing = false;
-          playError = 'Не удалось воспроизвести: $e';
-        });
-      }
+      playing.value = null;
+      return '$e';
     } finally {
       _busy = false;
     }
+  }
+}
+
+class _ReportCardState extends State<_ReportCard> {
+  String? playError;
+
+  Future<void> _play(ReportsStore store, String id) async {
+    setState(() => playError = null);
+    final err = await _Voice.toggle(store, id);
+    if (err != null && mounted) setState(() => playError = 'Не удалось воспроизвести: $err');
   }
 
   @override
@@ -206,7 +197,6 @@ class _ReportCardState extends State<_ReportCard> {
     final x = widget.report;
     final store = context.reports;
     final voice = x.hasAudio ? store.cachedMedia(x.id, 'a.wav') : null;
-    if (voice != null && _preparing == null) unawaited(_prepare(voice));
     final isNew = x.status == ReportStatus.sent;
     final ago = DateTime.now().difference(x.createdAt);
     final when = ago.inMinutes < 1 ? 'только что' : (ago.inHours < 1 ? '${ago.inMinutes} мин назад' : hm(x.createdAt));
@@ -280,13 +270,19 @@ class _ReportCardState extends State<_ReportCard> {
                             onPressed: () => launchUrl(Uri.parse(store.mediaUrl(x.id, x.video!))),
                           ),
                         if (x.hasAudio)
-                          Btn(
-                            playing
-                          ? 'Остановить'
-                          : '${voice == null ? 'Голосовое загружается' : 'Голосовое'} · 0:${x.audioSeconds.toString().padLeft(2, '0')}',
-                            icon: playing ? Icons.stop : Icons.play_arrow,
-                            kind: BtnKind.dark,
-                            onPressed: () => _play(store, x.id),
+                          ValueListenableBuilder<String?>(
+                            valueListenable: _Voice.playing,
+                            builder: (_, now, _) {
+                              final playing = now == x.id;
+                              return Btn(
+                                playing
+                                    ? 'Остановить'
+                                    : '${voice == null ? 'Голосовое загружается' : 'Голосовое'} · 0:${x.audioSeconds.toString().padLeft(2, '0')}',
+                                icon: playing ? Icons.stop : Icons.play_arrow,
+                                kind: BtnKind.dark,
+                                onPressed: () => _play(store, x.id),
+                              );
+                            },
                           ),
                       ],
                     ),
