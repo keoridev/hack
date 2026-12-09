@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:app_base/core/auth/activation_code.dart';
 import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
@@ -373,15 +374,78 @@ class AdminStore extends ChangeNotifier {
   // ----------------------------------------------------------------- PINs
 
   final Map<String, PinRecord> pins = {};
+  final Map<String, ActivationCode> activationCodes = {};
 
   void _loadPins() {
     final raw = _prefs?.getString(kPinsKey);
-    if (raw == null) return;
-    final m = jsonDecode(raw) as Map<String, dynamic>;
-    pins.addAll(m.map((k, v) => MapEntry(k, PinRecord.fromJson(v as Map<String, dynamic>))));
+    if (raw != null) {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      pins.addAll(m.map((k, v) => MapEntry(k, PinRecord.fromJson(v as Map<String, dynamic>))));
+    }
+    final rawCodes = _prefs?.getString(kActivationCodesKey);
+    if (rawCodes != null) {
+      final m = jsonDecode(rawCodes) as Map<String, dynamic>;
+      activationCodes.addAll(
+        m.map((k, v) => MapEntry(k, ActivationCode.fromJson(v as Map<String, dynamic>))),
+      );
+    }
   }
 
   void _savePins() => _prefs?.setString(kPinsKey, jsonEncode(pins.map((k, v) => MapEntry(k, v.toJson()))));
+
+  void _saveActivationCodes() => _prefs?.setString(
+        kActivationCodesKey,
+        jsonEncode(activationCodes.map((k, v) => MapEntry(k, v.toJson()))),
+      );
+
+  ActivationCode? activeCodeFor(String tab) {
+    final c = activationCodes[tab];
+    if (c == null || !c.isValidAt(DateTime.now())) return null;
+    return c;
+  }
+
+  /// Issues a one-time 24-hour QR activation code. Commandant never sees or sets the PIN.
+  ActivationCode issueActivationCode(String tab) {
+    final p = people[tab];
+    final now = DateTime.now();
+    final had = pins.containsKey(tab) || activationCodes.containsKey(tab);
+    final code = ActivationCode(
+      code: ActivationCode.generateShortCode(_rnd),
+      tabNo: tab,
+      fullName: p?.name ?? tab,
+      dept: p?.dept ?? '',
+      camp: p?.camp ?? kPioneer,
+      shift: p?.shift ?? 'Дневная',
+      issuedAt: now,
+      expiresAt: now.add(const Duration(hours: 24)),
+    );
+    activationCodes[tab] = code;
+    _saveActivationCodes();
+    log.add(LogEntry(
+      now,
+      kAdminUser,
+      '${had ? 'Перевыпущен' : 'Выдан'} одноразовый QR-код активации (${code.code}): ${code.fullName} ($tab), действует 24 ч.',
+    ));
+    _changed();
+    return code;
+  }
+
+  /// Completes activation after the worker scans the QR and chooses their own 4-digit PIN.
+  void completeWorkerActivation(ActivationCode code, String workerPin) {
+    final now = DateTime.now();
+    activationCodes[code.tabNo] = code.copyWith(used: true);
+    pins[code.tabNo] = PinRecord(pin: workerPin, issued: now);
+    _saveActivationCodes();
+    _savePins();
+    log.add(LogEntry(
+      now,
+      'Вахтовик',
+      'Активирован доступ по QR-коду: ${code.fullName} (${code.tabNo}). ПИН задан сотрудником лично.',
+    ));
+    _changed();
+  }
+
+  static bool isWeakPin(String p) => _weak(p);
 
   PinStatus pinStatus(String tab) {
     final r = pins[tab];

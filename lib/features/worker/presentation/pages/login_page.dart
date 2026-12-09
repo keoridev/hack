@@ -4,6 +4,7 @@ import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/core/widgets/aa_logo.dart';
 import 'package:app_base/features/worker/domain/models.dart';
+import 'package:app_base/features/worker/presentation/widgets/qr_activation_sheet.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
@@ -397,6 +398,26 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: c.background,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                          ),
+                          builder: (_) => QrActivationSheet(store: store),
+                        ),
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 19),
+                        label: const Text('Активировать по QR / коду'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.textPrimary,
+                          side: BorderSide(color: c.border, width: 1.2),
+                          minimumSize: const Size.fromHeight(44),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
                       ),
                       const SizedBox(height: 6),
                       TextButton(
