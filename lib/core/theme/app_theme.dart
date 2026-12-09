@@ -25,7 +25,6 @@ abstract final class AppTheme {
         onError: Colors.white,
         surface: colors.surface,
         onSurface: colors.textPrimary,
-        outline: colors.border,
       ),
       textTheme: textTheme,
       extensions: [colors],
@@ -50,7 +49,7 @@ abstract final class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.md),
+          borderRadius: BorderRadius.circular(AppRadii.card),
           side: BorderSide(color: colors.border, width: 1),
         ),
       ),

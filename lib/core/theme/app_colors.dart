@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Semantic color tokens exposed via [ThemeExtension].
-/// Deliberately restrained: deep graphite surfaces, 1px hairline borders,
-/// single cobalt accent, and clear status colors.
+/// Styled strictly after the «Альянс Алтын» brandbook (Bauns):
+/// Yellow #FCB018, Orange #FF760D, Norm #00948D, Alarm #E22D00.
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -16,6 +16,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.textMuted,
     required this.accent,
     required this.accentMuted,
+    required this.brandYellow,
     required this.success,
     required this.warning,
     required this.error,
@@ -31,40 +32,62 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color textMuted;
   final Color accent;
   final Color accentMuted;
+  final Color brandYellow;
   final Color success;
   final Color warning;
   final Color error;
 
+  static const LinearGradient brandGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFF760D), Color(0xFFFCB018)],
+  );
+
+  static const LinearGradient activeCardGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFFF760D), Color(0xFFFCB018), Color(0xFFFFE5A8)],
+    stops: [0.0, 0.65, 1.0],
+  );
+
+  static const LinearGradient natureGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF5F88BD), Color(0xFF8CA3BE), Color(0xFFA3947E)],
+  );
+
   static const dark = AppColors(
-    background: Color(0xFF0E0F12),
-    surface: Color(0xFF16181D),
-    surfaceElevated: Color(0xFF1E2128),
-    border: Color(0x14FFFFFF), // 8% white
-    borderStrong: Color(0x24FFFFFF), // 14% white
-    textPrimary: Color(0xFFF3F4F6),
-    textSecondary: Color(0xFF9CA3AF),
-    textMuted: Color(0xFF6B7280),
-    accent: Color(0xFF3B82F6),
-    accentMuted: Color(0x1F3B82F6),
-    success: Color(0xFF22C55E),
-    warning: Color(0xFFF59E0B),
-    error: Color(0xFFEF4444),
+    background: Color(0xFF0E0E0F),
+    surface: Color(0xFF17171A),
+    surfaceElevated: Color(0xFF222226),
+    border: Color(0x1AFFFFFF),
+    borderStrong: Color(0x2EFFFFFF),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFA7A7A7),
+    textMuted: Color(0xFF767676),
+    accent: Color(0xFFFF760D),
+    accentMuted: Color(0x29FF760D),
+    brandYellow: Color(0xFFFCB018),
+    success: Color(0xFF00948D),
+    warning: Color(0xFFFCB018),
+    error: Color(0xFFE22D00),
   );
 
   static const light = AppColors(
-    background: Color(0xFFF6F7F9),
+    background: Color(0xFFF8F8F8),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFEEF0F4),
-    border: Color(0x14000000), // 8% black
-    borderStrong: Color(0x24000000), // 14% black
-    textPrimary: Color(0xFF111318),
-    textSecondary: Color(0xFF4B5563),
-    textMuted: Color(0xFF9CA3AF),
-    accent: Color(0xFF2563EB),
-    accentMuted: Color(0x142563EB),
-    success: Color(0xFF16A34A),
-    warning: Color(0xFFD97706),
-    error: Color(0xFFDC2626),
+    surfaceElevated: Color(0xFFF1F1F1),
+    border: Color(0xFFE5E5E5),
+    borderStrong: Color(0xFFCFCFCF),
+    textPrimary: Color(0xFF000000),
+    textSecondary: Color(0xFF333333),
+    textMuted: Color(0xFF646464),
+    accent: Color(0xFFFF760D),
+    accentMuted: Color(0x1FFF760D),
+    brandYellow: Color(0xFFFCB018),
+    success: Color(0xFF00948D),
+    warning: Color(0xFFFCB018),
+    error: Color(0xFFE22D00),
   );
 
   @override
@@ -79,6 +102,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? textMuted,
     Color? accent,
     Color? accentMuted,
+    Color? brandYellow,
     Color? success,
     Color? warning,
     Color? error,
@@ -94,6 +118,7 @@ class AppColors extends ThemeExtension<AppColors> {
       textMuted: textMuted ?? this.textMuted,
       accent: accent ?? this.accent,
       accentMuted: accentMuted ?? this.accentMuted,
+      brandYellow: brandYellow ?? this.brandYellow,
       success: success ?? this.success,
       warning: warning ?? this.warning,
       error: error ?? this.error,
@@ -114,6 +139,7 @@ class AppColors extends ThemeExtension<AppColors> {
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       accentMuted: Color.lerp(accentMuted, other.accentMuted, t)!,
+      brandYellow: Color.lerp(brandYellow, other.brandYellow, t)!,
       success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       error: Color.lerp(error, other.error, t)!,
