@@ -15,15 +15,25 @@ import 'package:app_base/features/worker/presentation/pages/profile_page.dart';
 import 'package:app_base/features/worker/presentation/pages/sport_page.dart';
 import 'package:app_base/features/worker/presentation/worker_shell.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 abstract final class AppRouter {
+  /// Windows / macOS / Linux (also in a desktop browser) → admin panel.
+  /// Phones and tablets → worker app only; the admin is not reachable there.
+  static bool get isDesktop => switch (defaultTargetPlatform) {
+        TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
+        _ => false,
+      };
+
   static GoRouter create(WorkerStore store, AdminStore admin) => GoRouter(
-        initialLocation: AppRoutes.home,
+        initialLocation: isDesktop ? '/admin' : AppRoutes.home,
         refreshListenable: store,
         redirect: (context, state) {
-          if (state.matchedLocation.startsWith('/admin')) return null;
+          final atAdmin = state.matchedLocation.startsWith('/admin');
+          if (isDesktop) return atAdmin ? null : '/admin';
+          if (atAdmin) return store.user == null ? AppRoutes.login : AppRoutes.home;
           final loggedIn = store.user != null;
           final atLogin = state.matchedLocation == AppRoutes.login;
           if (!loggedIn) return atLogin ? null : AppRoutes.login;
