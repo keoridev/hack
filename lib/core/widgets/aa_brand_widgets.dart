@@ -108,30 +108,39 @@ class AaSectorHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          leftLabel.toUpperCase(),
-          style: TextStyle(
-            color: colors.textMuted,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.7,
+        Flexible(
+          child: Text(
+            leftLabel.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: Container(
             height: 1,
             color: colors.accent.withValues(alpha: 0.3),
           ),
         ),
-        const SizedBox(width: 10),
-        Text(
-          rightLabel.toUpperCase(),
-          style: TextStyle(
-            color: colors.textMuted,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.7,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            rightLabel.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: colors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
         const SizedBox(width: 8),

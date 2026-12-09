@@ -133,12 +133,16 @@ class _GymPageState extends State<GymPage> {
           children: [
             const AaLogoMark(size: 26),
             const SizedBox(width: 10),
-            Text(
-              _isInstructor ? 'Инструктор · Явка' : 'Вахтовик · Спортзал',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
+            Expanded(
+              child: Text(
+                _isInstructor ? 'Инструктор' : 'Спортзал',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -458,26 +462,28 @@ class _GymPageState extends State<GymPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'СЕГОДНЯ · 19:00 – 20:00',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: colors.accent,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'СЕГОДНЯ · 19:00 – 20:00',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.accent,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Фитнес-зал · Пионерский',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textPrimary,
+                          Text(
+                            'Фитнес-зал · Пионерский',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     AaStatusBadge(
                       label: 'Пришли: $presentCount из ${_attendees.length}',
@@ -493,25 +499,29 @@ class _GymPageState extends State<GymPage> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              a.name,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textPrimary,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                a.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textPrimary,
+                                ),
                               ),
-                            ),
-                            Text(
-                              'Комната ${a.room}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.textMuted,
+                              Text(
+                                'Комната ${a.room}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.textMuted,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         Row(
                           children: [
