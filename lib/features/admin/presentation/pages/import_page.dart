@@ -236,10 +236,15 @@ class _ImportPageState extends State<ImportPage> {
             onPressed: _isBusy
                 ? null
                 : () {
-                    s.confirmDraft();
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('Расселение подтверждено. Вахтовики видят комнату в приложении.')));
-                    context.go('/admin');
+                    final codes = s.confirmDraft();
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      duration: const Duration(seconds: 8),
+                      content: Text(codes > 0
+                          ? 'Расселение подтверждено. Коды доступа подготовлены автоматически: $codes. Карточки на странице «Доступ».'
+                          : 'Расселение подтверждено. Вахтовики видят комнату в приложении.'),
+                      action: codes > 0 ? SnackBarAction(label: 'Карточки', onPressed: () => context.go('/admin/access')) : null,
+                    ));
+                    context.go(codes > 0 ? '/admin/access' : '/admin');
                   },
           ),
       ],

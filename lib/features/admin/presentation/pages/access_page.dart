@@ -137,7 +137,7 @@ class _AccessPageState extends State<AccessPage> {
     return AdminListPage(
       title: 'Доступ и QR-активация',
       subtitle:
-          'Коды готовятся сами при подтверждении расселения. Вручную выдают только тем, кто потерял телефон. Сотрудник сам придумывает свой ПИН.',
+          'Вход в приложение вахтовика: одноразовый QR, ПИН сотрудник задаёт сам.',
       header: [
         KpiRow(
           children: [
@@ -166,12 +166,8 @@ class _AccessPageState extends State<AccessPage> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'ПИН никто не диктует и не передаёт: комендант показывает QR или короткий код на 24 ч., '
-          'вахтовик сканирует его, проверяет свою фамилию и сам задаёт 4 цифры.',
-          style: TextStyle(fontSize: 15, color: AA.gray),
-        ),
+        const SizedBox(height: 14),
+        _AutoAccess(store: s, pending: pendingQr),
         const SizedBox(height: 24),
         Wrap(
           spacing: 16,
@@ -214,13 +210,6 @@ class _AccessPageState extends State<AccessPage> {
               },
               onChanged: (v) => setState(() => filter = v),
             ),
-            if (pendingQr > 0)
-              Btn(
-                'Карточки доступа · $pendingQr',
-                icon: Icons.qr_code_2,
-                kind: BtnKind.dark,
-                onPressed: () => unawaited(showDialog<void>(context: context, builder: (_) => AccessCardsDialog(store: s))),
-              ),
           ],
         ),
         const SizedBox(height: 20),
@@ -317,6 +306,65 @@ class _AccessPageState extends State<AccessPage> {
           ];
         },
       ),
+    );
+  }
+}
+
+/// How access is issued without routine, always in sight: codes are prepared by the
+/// settlement; people who already live in the camp get theirs with one click.
+class _AutoAccess extends StatelessWidget {
+  const _AutoAccess({required this.store, required this.pending});
+
+  final AdminStore store;
+  final int pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSite = store.onSiteWithoutAccess.length;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AA.norma, width: 1.2),
+      ),
+      child: Row(children: [
+        const Icon(Icons.auto_mode, size: 28, color: AA.norma),
+        const SizedBox(width: 14),
+        const Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: 'Автоматически: ', style: TextStyle(fontWeight: FontWeight.w600, color: AA.black)),
+              TextSpan(text: 'коды готовятся при подтверждении расселения. Вручную — только при потере телефона.'),
+            ]),
+            style: TextStyle(fontSize: 14, height: 1.4, color: AA.darkGray),
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (onSite > 0) ...[
+          Btn(
+            'Коды живущим в лагере · $onSite',
+            icon: Icons.bolt,
+            small: true,
+            kind: BtnKind.primary,
+            onPressed: () {
+              final n = store.issueCodesForOnSite();
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text('Подготовлено кодов: $n. Откройте «Карточки доступа».')));
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
+        Btn(
+          'Карточки доступа · $pending',
+          icon: Icons.qr_code_2,
+          small: true,
+          kind: BtnKind.dark,
+          onPressed: pending == 0
+              ? null
+              : () => unawaited(showDialog<void>(context: context, builder: (_) => AccessCardsDialog(store: store))),
+        ),
+      ]),
     );
   }
 }

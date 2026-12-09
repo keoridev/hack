@@ -10,6 +10,7 @@ void main() {
   autoIssueTest();
   fillMissingTest();
   editAndPlaceTest();
+  onSiteTest();
   test('One-time QR activation code works end-to-end and cannot be reused', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
@@ -226,5 +227,19 @@ void editAndPlaceTest() {
     if (now != null) {
       expect(admin.model.roomById[admin.model.bedById[now]!.roomId]!.female, isTrue);
     }
+  });
+}
+
+void onSiteTest() {
+  test('One click prepares codes for people already living in the camp without access', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final admin = AdminStore(await SharedPreferences.getInstance());
+    await admin.load();
+    final before = admin.onSiteWithoutAccess.length;
+    expect(before, greaterThan(0));
+    expect(admin.issueCodesForOnSite(), before);
+    expect(admin.onSiteWithoutAccess, isEmpty);
+    expect(admin.pendingCodes.length, before);
   });
 }

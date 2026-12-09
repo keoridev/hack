@@ -502,9 +502,10 @@ class AdminStore extends ChangeNotifier {
 
   Map<String, Person> _draftExtra = {};
 
-  void confirmDraft() {
+  /// Returns how many access codes were prepared for the people settled.
+  int confirmDraft() {
     final d = draft;
-    if (d == null) return;
+    if (d == null) return 0;
     stays = d.stays;
     extra
       ..addAll(_draftExtra)
@@ -521,6 +522,7 @@ class AdminStore extends ChangeNotifier {
     manualBeds.clear();
     _changed();
     recomputeForecast();
+    return codes;
   }
 
   /// Commandant decision for a person without a bed: lift repair and re-run.
@@ -688,6 +690,25 @@ class AdminStore extends ChangeNotifier {
       n++;
     }
     if (n > 0) _saveActivationCodes();
+    return n;
+  }
+
+  /// Everyone who already lives in the camp (from earlier rotations) but has no
+  /// access yet: one click prepares their codes too.
+  List<Person> get onSiteWithoutAccess {
+    final ids = {for (final st in stays.values) st.personId};
+    return [
+      for (final id in ids)
+        if (people[id] case final p? when !p.isGuest && !pins.containsKey(id) && activeCodeFor(id) == null) p,
+    ];
+  }
+
+  int issueCodesForOnSite() {
+    final n = issueCodesForSettled(onSiteWithoutAccess);
+    if (n > 0) {
+      log.add(LogEntry(DateTime.now(), kAdminUser, 'Подготовлены коды доступа для живущих в лагере без доступа: $n'));
+      _changed();
+    }
     return n;
   }
 
