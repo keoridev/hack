@@ -22,8 +22,18 @@ class ReportsStore extends ChangeNotifier {
   static const _supaUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supaKey = String.fromEnvironment('SUPABASE_KEY');
 
-  static ReportsBackend? _fromEnvironment() =>
-      _supaUrl.isEmpty || _supaKey.isEmpty ? null : SupabaseBackend(url: _supaUrl, key: _supaKey);
+  /// Demo project. The publishable key is public by design. main() turns this
+  /// on; tests leave it off so they never touch the network.
+  static bool useDemoCloud = false;
+  static const _demoUrl = 'https://xkjjuiluvexxzuowkgth.supabase.co';
+  static const _demoKey = 'sb_publishable_orlrUnEbavOJvuIbvqwfNw_SG7JN9hs';
+
+  static ReportsBackend? _fromEnvironment() {
+    if (_supaUrl.isNotEmpty && _supaKey.isNotEmpty) {
+      return SupabaseBackend(url: _supaUrl, key: _supaKey);
+    }
+    return useDemoCloud ? SupabaseBackend(url: _demoUrl, key: _demoKey) : null;
+  }
 
   static String _defaultRelay() {
     if (_env.isNotEmpty) return _env;

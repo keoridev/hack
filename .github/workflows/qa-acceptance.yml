@@ -1,7 +1,7 @@
 name: Zhailoo QA acceptance
 on:
   push:
-    branches: ["qa/acceptance-v1"]
+    branches: ["qa/acceptance-v1", "qa/main-sync-v1"]
   workflow_dispatch:
 permissions:
   contents: read
