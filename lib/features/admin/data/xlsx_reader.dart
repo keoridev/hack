@@ -4,6 +4,29 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
+const _spreadsheetNs =
+    'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const _relationshipsNs =
+    'http://schemas.openxmlformats.org/package/2006/relationships';
+
+// Legacy unqualified fixtures are still accepted, but unrelated namespaces
+// must never be mistaken for worksheet data. Preserve XML document order.
+Iterable<XmlElement> _matching(
+  Iterable<XmlElement> elements,
+  String local,
+  String namespace,
+) =>
+    elements.where((e) =>
+        e.name.local == local &&
+        (e.namespaceUri == namespace || e.namespaceUri == null));
+
+Iterable<XmlElement> _desc(XmlNode node, String local,
+        [String namespace = _spreadsheetNs]) =>
+    _matching(node.descendantElements, local, namespace);
+
+Iterable<XmlElement> _children(XmlNode node, String local) =>
+    _matching(node.childElements, local, _spreadsheetNs);
+
 Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
   final zip = ZipDecoder().decodeBytes(bytes);
   String? file(String path) {
@@ -15,23 +38,21 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
   XmlDocument doc(String path) => XmlDocument.parse(file(path) ?? '<x/>');
 
   final shared = [
-    for (final si in doc('xl/sharedStrings.xml').findAllElements('si'))
-      si.findAllElements('t').map((t) => t.innerText).join(),
+    for (final si in _desc(doc('xl/sharedStrings.xml'), 'si'))
+      _desc(si, 't').map((t) => t.innerText).join(),
   ];
 
   final styles = doc('xl/styles.xml');
   final customDate = <int>{
-    for (final nf in styles.findAllElements('numFmt'))
+    for (final nf in _desc(styles, 'numFmt'))
       if (_isDateFormatCode(nf.getAttribute('formatCode') ?? ''))
         int.tryParse(nf.getAttribute('numFmtId') ?? '') ?? -1,
   }..remove(-1);
 
-  final xfs = styles
-          .findAllElements('cellXfs')
-          .firstOrNull
-          ?.findElements('xf')
-          .toList() ??
-      const [];
+  final cellXfs = _desc(styles, 'cellXfs').firstOrNull;
+  final xfs = cellXfs == null
+      ? const <XmlElement>[]
+      : _children(cellXfs, 'xf').toList();
 
   bool isDateStyle(int s) {
     if (s < 0 || s >= xfs.length) return false;
@@ -41,14 +62,14 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
 
   final rels = {
     for (final r
-        in doc('xl/_rels/workbook.xml.rels').findAllElements('Relationship'))
+        in _desc(doc('xl/_rels/workbook.xml.rels'), 'Relationship', _relationshipsNs))
       if (r.getAttribute('Id') != null && r.getAttribute('Target') != null)
         r.getAttribute('Id')!: r.getAttribute('Target')!,
   };
 
   final out = <String, List<List<String>>>{};
   var sheetIndex = 0;
-  for (final sh in doc('xl/workbook.xml').findAllElements('sheet')) {
+  for (final sh in _desc(doc('xl/workbook.xml'), 'sheet')) {
     sheetIndex++;
     final rid = sh.attributes
         .where((a) => a.name.local == 'id')
@@ -60,21 +81,21 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
     if (!target.startsWith('xl/')) target = 'xl/$target';
 
     final rows = <List<String>>[];
-    for (final row in doc(target).findAllElements('row')) {
+    for (final row in _desc(doc(target), 'row')) {
       final rIdx =
           (int.tryParse(row.getAttribute('r') ?? '') ?? rows.length + 1) - 1;
       while (rows.length < rIdx) {
         rows.add([]);
       }
       final cells = <String>[];
-      for (final c in row.findElements('c')) {
+      for (final c in _children(row, 'c')) {
         final ref = c.getAttribute('r') ?? '';
         final col = ref.isEmpty ? cells.length : _colIndex(ref);
         while (cells.length < col) {
           cells.add('');
         }
         final t = c.getAttribute('t');
-        final v = c.findElements('v').firstOrNull?.innerText ?? '';
+        final v = _children(c, 'v').firstOrNull?.innerText ?? '';
         String text;
         if (t == 's') {
           final idx = int.tryParse(v);
@@ -82,7 +103,7 @@ Map<String, List<List<String>>> readXlsx(Uint8List bytes) {
               ? shared[idx]
               : v;
         } else if (t == 'inlineStr') {
-          text = c.findAllElements('t').map((e) => e.innerText).join();
+          text = _desc(c, 't').map((e) => e.innerText).join();
         } else if (t == 'str' || t == 'b' || t == 'e') {
           text = v;
         } else {
