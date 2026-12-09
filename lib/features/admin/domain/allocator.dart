@@ -63,11 +63,7 @@ class CampModel {
     }
     for (final b in beds) {
       final p = people[b.fixedTab];
-      if (!s.from.isBefore(s.to)) out.add(Violation(6,'${s.bedId}: неверные даты проживания'));
-      if (p == null) {out.add(Violation(6,'${s.personId}: нет в справочнике'));continue;}
-      if (!validPerson(p)) out.add(Violation(6,'${p.id}: неполные данные'));
-      if (!_zoneAllowed(r,p)) out.add(Violation(4,'${p.id}: неверный этаж или корпус смены'));
-      if (p.isGuest) continue;
+      if (p == null || p.isGuest) continue;
       final corpus = roomById[b.roomId]!.corpus;
       final k = key(p.camp, p.dept, p.category, p.sex, p.shift);
       (counts[k] ??= {})[corpus] = (counts[k]![corpus] ?? 0) + 1;
@@ -312,7 +308,7 @@ class Allocator {
       var day=group.where((x)=>!x.night).length;
       var night=group.length-day;
       if(day==0 || night==0) continue;
-      final empty=< (Room,int) >[];
+      final empty = <(Room, int)>[];
       for(final r in m.zone(p.camp,m.corpusFor(p))){
         if(r.repair || !_zoneAllowed(r,p)) continue;
         final free=freeBeds(r).where((b)=>b.fixedTab==null&&b.partnerTab==null).length;
@@ -480,6 +476,11 @@ class Allocator {
       return c != 0 ? c : a.$2.id.compareTo(b.$2.id);
     });
     for (final (row, p, note) in rest) {
+      if (partnerPresent(p)) {
+        noPlace.add(NoPlace(person:p,corpus:m.corpusFor(p),reason:'Сменщик уже проживает: уточните даты в ОК',
+            why:const ['Правило 3'],options:const ['Уточнить даты вахты']));
+        continue;
+      }
       final corpus = m.corpusFor(p);
       final profile = p.female
           ? 'Женщина → женский этаж П3, 2 этаж (правило 4 сильнее профиля)'
@@ -658,7 +659,14 @@ class Allocator {
       final r = m.roomById[bed.roomId]!;
       final p = people[s.personId];
       if (r.repair) out.add(Violation(5, '${s.bedId}: живут в комнате на ремонте'));
-      if (p == null || p.isGuest) continue;
+      if (!s.from.isBefore(s.to)) out.add(Violation(6,'${s.bedId}: неверные даты проживания'));
+      if (p == null) {out.add(Violation(6,'${s.personId}: нет в справочнике'));continue;}
+      if (!validPerson(p)) out.add(Violation(6,'${p.id}: неполные данные'));
+      if (!_zoneAllowed(r,p)) out.add(Violation(4,'${p.id}: неверный этаж или корпус смены'));
+      if (!bedAllowed(bed,p)) out.add(Violation(3,'${p.id}: кровать закреплена за другой парой'));
+      if (p.camp != r.camp) out.add(Violation(1,'${p.id}: другой лагерь'));
+      if (partnerPresent(p)) out.add(Violation(3,'${p.id}: оба сменщика проживают одновременно'));
+      if (p.isGuest) continue;
       if (p.camp != r.camp) out.add(Violation(1, '${p.id} ${p.name}: работает в ${campShort(p.camp)}, живёт в ${campShort(r.camp)}'));
       if (p.female != r.female) {
         out.add(Violation(4, p.female ? '${p.id} ${p.name}: женщина вне женского этажа (${s.bedId})' : '${p.id} ${p.name}: мужчина на женском этаже (${s.bedId})'));

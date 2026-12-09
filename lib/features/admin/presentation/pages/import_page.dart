@@ -272,10 +272,14 @@ class _ImportPageState extends State<ImportPage> {
             'Подтвердить расселение',
             icon: Icons.check,
             kind: BtnKind.primary,
-            onPressed: _isBusy
+            onPressed: (_isBusy || !s.canConfirmDraft)
                 ? null
                 : () {
                     final codes = s.confirmDraft();
+                    if (s.imported != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Расселение не подтверждено: проверьте данные и пересчитайте.')));
+                      return;
+                    }
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                       duration: const Duration(seconds: 8),
                       content: Text(codes > 0

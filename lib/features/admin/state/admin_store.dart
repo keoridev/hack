@@ -509,14 +509,20 @@ class AdminStore extends ChangeNotifier {
 
   Map<String, Person> _draftExtra = {};
 
+  bool get canConfirmDraft {
+    final d=draft;
+    if(d==null || !d.date.isAfter(appliedUntil) || imported?.blocked!=false) return false;
+    if(d.returned.isNotEmpty || d.placed.isNotEmpty || d.departed.any((x)=>x.bedId!=null)) return true;
+    final a=Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
+    return d.noPlace.any((n)=>a.validPerson(n.person));
+  }
+
   /// Returns how many access codes were prepared for the people settled.
   int confirmDraft() {
     final d = draft;
-    if (d == null || !d.date.isAfter(appliedUntil) || imported?.blocked != false) return 0;
+    if (d == null || !canConfirmDraft) return 0;
     final check = Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
     if (check.audit().isNotEmpty) { _invalidateDraft(); _changed(); return 0; }
-    if (d.returned.isEmpty && d.placed.isEmpty && d.departed.every((x)=>x.bedId==null) &&
-        d.noPlace.isNotEmpty && d.noPlace.every((n)=>!check.validPerson(n.person))) return 0;
     stays = Map.of(d.stays);
     extra
       ..addAll(_draftExtra)

@@ -184,6 +184,7 @@ void main() {
     final router = GoRouter(initialLocation: '/admin', routes: [
       GoRoute(path: '/admin', builder: (_, _) => const Scaffold(body: OverviewPage())),
       GoRoute(path: '/admin/import', builder: (_, _) => const Scaffold(body: ImportPage())),
+      GoRoute(path: '/admin/access', builder: (_, _) => const Scaffold(body: Text('Доступ после подтверждения'))),
     ]);
     addTearDown(router.dispose);
     await tester.pumpWidget(AdminScope(store: store, child: MaterialApp.router(routerConfig: router)));
@@ -220,6 +221,10 @@ void main() {
     await tester.scrollUntilVisible(find.text('Подтвердить расселение'), -500,
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Подтвердить расселение'));
+    await tester.pumpAndSettle();
+    expect(find.text('Доступ после подтверждения'), findsOneWidget);
+    expect(store.activationCodes, isNotEmpty);
+    router.go('/admin');
     await tester.pumpAndSettle();
     expect(find.text('Обзор лагерей'), findsOneWidget);
     expect(snapshot(store.stays), expected);
