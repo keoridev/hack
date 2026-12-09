@@ -501,7 +501,12 @@ class AdminStore extends ChangeNotifier {
       state = r.stays;
       ex.addAll(r.newPeople);
     }
-    draft = Allocator(model, state, extra: ex).run(list);
+    final result = Allocator(model, state, extra: ex).run(list);
+    // A demo draft can incorporate earlier simulated rotations. Make its
+    // directory delta self-contained for independent consumers/audits,
+    // preserving the latest attributes when an ID occurs in both maps.
+    result.newPeople.addAll({...ex, ...result.newPeople});
+    draft = result;
     _draftExtra = ex;
     _applyManual();
     _changed();

@@ -275,7 +275,7 @@ void main() {
         adminStore.model,
         adminStore.draft!.stays,
         extra: adminStore.draft!.newPeople,
-      ).audit(),
+      ).audit().map((v) => v.text),
       isEmpty,
     );
   });
