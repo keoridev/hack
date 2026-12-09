@@ -1,0 +1,26 @@
+name: Flutter XLSX acceptance
+on:
+  push:
+    branches: ["fix/xlsx-parser"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --version
+      - run: flutter pub get
+      - name: XLSX regressions
+        run: flutter test test/admin/xlsx_namespace_regression_test.dart --reporter expanded
+      - name: Full suite
+        if: always()
+        run: flutter test --reporter expanded
+      - name: Web release
+        run: flutter build web --release

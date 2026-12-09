@@ -265,7 +265,7 @@ class _ImportPageState extends State<ImportPage> {
             'Запустить расселение',
             icon: Icons.play_arrow_outlined,
             kind: BtnKind.primary,
-            onPressed: (_isBusy || list.blocked) ? null : () => _runAllocation(s),
+            onPressed: (_isBusy || list.blocked || !list.date.isAfter(s.appliedUntil)) ? null : () => _runAllocation(s),
           ),
         if (draft != null)
           Btn(

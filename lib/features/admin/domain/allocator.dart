@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:app_base/features/admin/domain/camp_models.dart';
 
 String _d(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
@@ -61,7 +63,11 @@ class CampModel {
     }
     for (final b in beds) {
       final p = people[b.fixedTab];
-      if (p == null || p.isGuest) continue;
+      if (!s.from.isBefore(s.to)) out.add(Violation(6,'${s.bedId}: неверные даты проживания'));
+      if (p == null) {out.add(Violation(6,'${s.personId}: нет в справочнике'));continue;}
+      if (!validPerson(p)) out.add(Violation(6,'${p.id}: неполные данные'));
+      if (!_zoneAllowed(r,p)) out.add(Violation(4,'${p.id}: неверный этаж или корпус смены'));
+      if (p.isGuest) continue;
       final corpus = roomById[b.roomId]!.corpus;
       final k = key(p.camp, p.dept, p.category, p.sex, p.shift);
       (counts[k] ??= {})[corpus] = (counts[k]![corpus] ?? 0) + 1;
@@ -211,13 +217,31 @@ class Allocator {
     return sh.keys.first;
   }
 
+  bool validPerson(Person p) => _okSex(p.sex) && _okCamp(p.camp) && (p.isGuest || _okShift(p.shift));
+
+  bool _zoneAllowed(Room r, Person p) =>
+      (p.female ? r.female && r.corpus == 'П3' && r.floor == 2 : !r.female) &&
+      (p.isGuest || r.camp != kCamp2700 || r.corpus == (p.night ? 'Л2' : 'Л1'));
+
+  bool bedAllowed(Bed b, Person p) =>
+      (b.fixedTab == null && b.partnerTab == null) || b.isFixedFor(p.id);
+
+  bool partnerPresent(Person p) {
+    final own = m.pinnedBed[p.id];
+    final partner = own == null ? p.partner :
+        (own.fixedTab == p.id ? own.partnerTab : own.fixedTab);
+    return partner != null && partner != p.id && bedOf.containsKey(partner);
+  }
+
   /// Hard-rule check of one room for one person. Null — the room is admissible.
   String? whyNot(Room r, Person p) {
+    if (!validPerson(p)) return 'Уточните пол, смену и лагерь в ОК';
     if (r.repair) return '${r.id}: на ремонте (правило 5)';
     if (r.camp != p.camp) return '${r.id}: другой лагерь (правило 1)';
     if (p.female != r.female) {
       return p.female ? '${r.id}: не женский этаж (правило 4)' : '${r.id}: женский этаж (правило 4)';
     }
+    if (!_zoneAllowed(r, p)) return '${r.id}: не соответствует этажу или смене корпуса';
     final sh = roomShift(r.id, except: p.id);
     if (sh != null && !p.isGuest && sh != p.shift) {
       return '${r.id}: в комнате живёт ${_shiftWord(sh)} смена (правило 2)';
@@ -227,7 +251,7 @@ class Allocator {
 
   /// Same as [whyNot] == null, without building text (hot path).
   bool admissible(Room r, Person p) {
-    if (r.repair || r.camp != p.camp || p.female != r.female) return false;
+    if (!validPerson(p) || r.repair || r.camp != p.camp || !_zoneAllowed(r,p)) return false;
     if (p.isGuest) return true;
     final sh = _shifts[r.id];
     if (sh == null || sh.isEmpty) return true;
@@ -236,28 +260,30 @@ class Allocator {
 
   Iterable<Bed> freeBeds(Room r) => (m.bedsByRoom[r.id] ?? const <Bed>[]).where((b) => !stays.containsKey(b.id));
 
+  Iterable<Bed> eligibleBeds(Room r, Person p) => freeBeds(r).where((b) => bedAllowed(b,p));
+
   List<Bed> candidates(Person p, String corpus) => [
         for (final r in m.zone(p.camp, corpus))
-          if (busyIn(r.id) < bedsIn(r.id) && admissible(r, p)) ...freeBeds(r),
+          if (!partnerPresent(p) && admissible(r, p)) ...eligibleBeds(r,p),
       ];
 
   /// Number of admissible free beds, without building lists.
   int candidateCount(Person p, String corpus) {
     var n = 0;
     for (final r in m.zone(p.camp, corpus)) {
-      final free = bedsIn(r.id) - busyIn(r.id);
-      if (free > 0 && admissible(r, p)) n += free;
+      if (admissible(r,p) && !partnerPresent(p)) n += eligibleBeds(r,p).length;
     }
     return n;
   }
 
   /// Best room by the soft goals, from indexes: O(rooms in one corpus).
-  Room? _bestRoom(Person p, String corpus) {
+  Room? _bestRoom(Person p, String corpus, Map<String,String> plan) {
     Room? best;
     var bestScore = -1;
     for (final r in m.zone(p.camp, corpus)) {
       final busy = busyIn(r.id);
-      if (busy >= bedsIn(r.id) || !admissible(r, p)) continue;
+      if (busy >= bedsIn(r.id) || !admissible(r,p) || eligibleBeds(r,p).isEmpty ||
+          (plan[r.id] != null && plan[r.id] != p.shift)) continue;
       var s = 0;
       if (busy > 0) s += 100; // pack rooms of the same shift, keep empty rooms
       s += 20 * (_depts[r.id]?[p.dept] ?? 0); // colleagues together
@@ -269,15 +295,58 @@ class Allocator {
     return best;
   }
 
-  /// Free bed in the room; beds pinned to someone who is away are taken last.
-  Bed _bedIn(Room r) {
-    Bed? pinned;
-    for (final b in m.bedsByRoom[r.id]!) {
-      if (stays.containsKey(b.id)) continue;
-      if (b.fixedTab == null) return b;
-      pinned ??= b;
+  Bed _bedIn(Room r, Person p) => eligibleBeds(r,p).first;
+
+  /// Exact capacity partition for the still-empty rooms in each independent
+  /// camp/corpus/sex zone, after fixed-bed handovers. Existing occupied rooms
+  /// have an immutable shift. DP tracks attainable day capacities; the
+  /// complement is night capacity. O(rooms * beds), deterministic.
+  Map<String,String> _planShifts(List<(RotationRow,Person,String?)> rest) {
+    final groups = <String,List<Person>>{};
+    for (final (_,p,_) in rest) {
+      groups.putIfAbsent('${p.camp}|${m.corpusFor(p)}|${p.sex}',()=>[]).add(p);
     }
-    return pinned!;
+    final plan = <String,String>{};
+    for (final group in groups.values) {
+      final p=group.first;
+      var day=group.where((x)=>!x.night).length;
+      var night=group.length-day;
+      if(day==0 || night==0) continue;
+      final empty=< (Room,int) >[];
+      for(final r in m.zone(p.camp,m.corpusFor(p))){
+        if(r.repair || !_zoneAllowed(r,p)) continue;
+        final free=freeBeds(r).where((b)=>b.fixedTab==null&&b.partnerTab==null).length;
+        if(free==0) continue;
+        final sh=roomShift(r.id);
+        if(sh=='Дневная'){day=math.max(0,day-free);}
+        else if(sh=='Ночная'){night=math.max(0,night-free);}
+        else if(sh==null){empty.add((r,free));}
+      }
+      final total=empty.fold<int>(0,(n,e)=>n+e.$2);
+      if(total==0) continue;
+      final prev=List<int>.filled(total+1,-1),choice=List<int>.filled(total+1,-1);
+      prev[0]=0;
+      for(var i=0;i<empty.length;i++){
+        final cap=empty[i].$2;
+        for(var v=total;v>=cap;v--){
+          if(prev[v]==-1&&prev[v-cap]!=-1){prev[v]=v-cap;choice[v]=i;}
+        }
+      }
+      var best=0,bestScore=-1,bestDay=-1;
+      for(var v=0;v<=total;v++){
+        if(prev[v]==-1) continue;
+        final d=math.min(day,v),score=d+math.min(night,total-v);
+        if(score>bestScore || (score==bestScore && d>bestDay)){
+          best=v;bestScore=score;bestDay=d;
+        }
+      }
+      final selected=<int>{};
+      for(var v=best;v>0;v=prev[v]){selected.add(choice[v]);}
+      for(var i=0;i<empty.length;i++){
+        plan[empty[i].$1.id]=selected.contains(i)?'Дневная':'Ночная';
+      }
+    }
+    return plan;
   }
 
   static bool _okSex(String s) => s == 'М' || s == 'Ж';
@@ -308,6 +377,7 @@ class Allocator {
   }
 
   AllocationResult run(RotationList list) {
+    if (list.blocked) throw StateError('Список содержит блокирующие ошибки');
     final date = list.date;
     final departed = <Departure>[];
     final returned = <Placement>[];
@@ -332,16 +402,32 @@ class Allocator {
     // 2. Arrivals: shift partners go back to their pinned bed (rule 3).
     final rest = <(RotationRow, Person, String?)>[];
     for (final r in list.arrivals) {
+      final previous = people[r.tab];
       final p = personFromRow(r);
+      final existingBed = bedOf[p.id];
+      if (existingBed != null) {
+        // A repeated arrival does not create a second stay, extend dates, or
+        // silently change an existing resident's attributes. Account for it.
+        final resident = people[p.id] ?? p;
+        final why = [
+          'Уже проживает на кровати $existingBed: размещение и даты не изменены',
+          if (resident.camp != p.camp || resident.shift != p.shift || resident.sex != p.sex)
+            'Данные ОК отличаются от текущего проживания: требуется решение коменданта',
+        ];
+        final placement = Placement(person: resident, bedId: existingBed, why: why);
+        final bed = m.bedById[existingBed]!;
+        (bed.isFixedFor(p.id) ? returned : placed).add(placement);
+        continue;
+      }
       people[p.id] = p;
-      if (p.isNew) newPeople[p.id] = p;
-      if (bedOf.containsKey(p.id)) continue; // already in a bed: never a second one
+      // Store revised allocation-critical attributes as well as newcomers.
+      if (p.isNew || !identical(p, previous)) newPeople[p.id] = p;
       final missing = [
         if (p.sex.isEmpty) 'пол',
         if (p.shift.isEmpty) 'смена',
         if (p.camp.isEmpty) 'лагерь',
       ];
-      if (missing.isNotEmpty) {
+      if (!validPerson(p)) {
         final what = missing.join(', ');
         noPlace.add(NoPlace(
           person: p,
@@ -354,6 +440,12 @@ class Allocator {
       }
       final to = r.to ?? date.add(const Duration(days: 15));
       final own = m.pinnedBed[p.id];
+      if (partnerPresent(p)) {
+        noPlace.add(NoPlace(person:p, corpus:m.corpusFor(p),
+          reason:'Сменщик уже проживает: одновременная вахта требует уточнения в ОК',
+          why:const ['Правило 3: совместно закреплённая кровать'],options:const ['Уточнить даты вахты']));
+        continue;
+      }
       if (own != null) {
         final room = m.roomById[own.roomId]!;
         final holder = stays[own.id];
@@ -380,6 +472,7 @@ class Allocator {
       }
     }
 
+    final plan = _planShifts(rest);
     // 3. Everybody else: hardest first (fewest admissible beds), counted once.
     final hardness = {for (final x in rest) x.$2.id: candidateCount(x.$2, m.corpusFor(x.$2))};
     rest.sort((a, b) {
@@ -391,12 +484,12 @@ class Allocator {
       final profile = p.female
           ? 'Женщина → женский этаж П3, 2 этаж (правило 4 сильнее профиля)'
           : '${p.dept}, ${p.category} · ${_shiftWord(p.shift)} смена → $corpus (профиль)';
-      final room = _bestRoom(p, corpus);
+      final room = _bestRoom(p, corpus, plan);
       if (room == null) {
         noPlace.add(_noPlace(p, corpus, profile, note, date));
         continue;
       }
-      final best = _bedIn(room);
+      final best = _bedIn(room,p);
       final mates = busyIn(room.id);
       final why = [
         ?note,
@@ -519,6 +612,8 @@ class Allocator {
 
   /// Why the commandant cannot move [p] into [r]. Null — allowed.
   String? moveBlock(Person p, Room r) {
+    if (!validPerson(p)) return 'Уточните пол, смену и лагерь в ОК';
+    if (partnerPresent(p)) return 'Сменщик уже проживает: уточните данные ОК';
     final cur = bedOf[p.id];
     if (cur != null && m.bedById[cur]!.roomId == r.id) return 'Сотрудник уже живёт в этой комнате';
     if (r.repair) return 'Нельзя переселить: комната закрыта на ремонт';
@@ -533,7 +628,9 @@ class Allocator {
     if (sh != null && !p.isGuest && sh != p.shift) {
       return 'Нельзя переселить: в этой комнате живёт ${_shiftWord(sh)} смена (у сотрудника — ${_shiftWord(p.shift)})';
     }
+    if (!_zoneAllowed(r,p)) return 'Корпус или этаж не соответствует правилам';
     if (busyIn(r.id) >= bedsIn(r.id)) return 'Все кровати в комнате заняты на эту вахту';
+    if (eligibleBeds(r,p).isEmpty) return 'Свободные кровати закреплены за другими сменщиками';
     return null;
   }
 

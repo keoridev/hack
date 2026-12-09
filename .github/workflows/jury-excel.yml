@@ -1,0 +1,25 @@
+name: Excel jury acceptance
+on:
+  push:
+    branches: ["feat/relocation-engine-v2"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  excel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter test test/admin/jury_excel_acceptance_test.dart --reporter expanded
+      - if: always()
+        run: flutter test test/admin/rule_engine_acceptance_test.dart --reporter expanded
+      - if: always()
+        run: flutter test --reporter expanded
+      - if: always()
+        run: flutter build web --release
