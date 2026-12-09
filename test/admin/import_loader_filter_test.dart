@@ -1,4 +1,3 @@
-import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/admin/presentation/pages/import_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:flutter/material.dart';
@@ -47,11 +46,15 @@ void main() {
     expect(find.text('Все смены'), findsOneWidget);
 
     // Filter by shift ("Ночная").
+    await tester.ensureVisible(find.text('Ночная').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ночная').first);
     await tester.pumpAndSettle();
     expect(find.text('Сбросить'), findsOneWidget);
 
     // Reset filters.
+    await tester.ensureVisible(find.text('Сбросить'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Сбросить'));
     await tester.pumpAndSettle();
     expect(find.text('Сбросить'), findsNothing);

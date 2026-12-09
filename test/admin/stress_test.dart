@@ -251,6 +251,58 @@ void main() {
     expect(r.placed.single.person.id, '8003');
     expect(m.roomOf(r.placed.single.bedId).corpus, 'Л2');
   });
+
+  group('backend rules ported from parsing/altyn-backend', () {
+    const head = ['Таб. №', 'ФИО', 'Пол', 'Смена', 'Лагерь', 'Дата заезда', 'Дата выезда'];
+
+    test('departure not after arrival blocks the row', () {
+      final list = parseRotationXlsx(
+        xlsx({
+          'Заезд': [
+            head,
+            ['8101', 'Нормальный', 'М', 'Дневная', 'Пионерский лагерь', '19.01.2027', '03.02.2027'],
+            ['8102', 'Наоборот', 'М', 'Дневная', 'Пионерский лагерь', '19.01.2027', '19.01.2027'],
+          ],
+        }),
+        'x.xlsx',
+        directory: const {},
+      );
+      expect(list.arrivals.map((r) => r.tab), ['8101']);
+      expect(list.blocked, isTrue);
+      expect(list.issues.where((i) => i.level == IssueLevel.block).single.text, contains('не позже даты заезда'));
+    });
+
+    test('one file is one rotation date: odd dates are blocking, date comes from rows', () {
+      final list = parseRotationXlsx(
+        xlsx({
+          'Заезд': [
+            ['Заезд 01.01.2027'],
+            head,
+            ['8201', 'А', 'М', 'Дневная', 'Пионерский лагерь', '19.01.2027', '03.02.2027'],
+            ['8202', 'Б', 'М', 'Дневная', 'Пионерский лагерь', '19.01.2027', '03.02.2027'],
+            ['8203', 'В', 'М', 'Дневная', 'Пионерский лагерь', '20.01.2027', '03.02.2027'],
+          ],
+          'Выезд': [
+            head,
+            ['8301', 'Г', 'М', 'Дневная', 'Пионерский лагерь', '04.01.2027', '19.01.2027'],
+          ],
+        }),
+        'x.xlsx',
+        directory: const {},
+      );
+      expect(list.date, DateTime(2027, 1, 19));
+      final blocks = list.issues.where((i) => i.level == IssueLevel.block).toList();
+      expect(blocks.single.line, 5);
+      expect(blocks.single.text, contains('8203'));
+      expect(list.issues.any((i) => i.text.contains('В заголовке дата 01.01')), isTrue);
+    });
+
+    test('file over 5 MB is refused before reading', () {
+      final list = parseRotationXlsx(Uint8List(kMaxWorkbookBytes + 1), 'big.xlsx', directory: const {});
+      expect(list.blocked, isTrue);
+      expect(list.arrivals, isEmpty);
+    });
+  });
 }
 
 extension on AllocationResult {

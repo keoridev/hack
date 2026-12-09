@@ -74,6 +74,12 @@ const fieldTitles = <String, String>{
   'note': 'Примечание',
 };
 
+/// Same limit as the backend (parsing/altyn-backend, core.rotation):
+/// a rotation list is a few hundred rows, a bigger file is not a rotation list.
+const kMaxWorkbookBytes = 5000000;
+
+String _dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}';
+
 bool _isTabHeaderCell(String c) {
   final l = c.trim().toLowerCase();
   return l.contains('таб') || l == 'id' || l.startsWith('перс');
@@ -84,6 +90,18 @@ RotationList parseRotationXlsx(
   String fileName, {
   required Map<String, Person> directory,
 }) {
+  if (bytes.length > kMaxWorkbookBytes) {
+    return RotationList(
+      fileName: fileName,
+      date: parseDate(fileName) ?? DateTime(2000),
+      arrivals: [],
+      departures: [],
+      columns: {},
+      issues: [
+        const ImportIssue(IssueLevel.block, '—', 0, 'Файл больше 5 МБ: это не список пересменки, проверьте, тот ли файл выбран'),
+      ],
+    );
+  }
   final book = readXlsx(bytes);
   final arrivals = <RotationRow>[];
   final departures = <RotationRow>[];
@@ -209,6 +227,19 @@ RotationList parseRotationXlsx(
         );
         continue;
       }
+      final from = row.from;
+      final to = row.to;
+      if (from != null && to != null && !from.isBefore(to)) {
+        issues.add(
+          ImportIssue(
+            IssueLevel.block,
+            sheetName,
+            line,
+            '$tab ${row.name}: дата выезда ${_dm(to)} не позже даты заезда ${_dm(from)}',
+          ),
+        );
+        continue;
+      }
       final known = directory[tab];
       if (!isOut) {
         for (final (v, f) in [
@@ -252,6 +283,16 @@ RotationList parseRotationXlsx(
             ),
           );
         }
+        if (row.sex.isNotEmpty && known.sex != row.sex) {
+          issues.add(
+            ImportIssue(
+              IssueLevel.warn,
+              sheetName,
+              line,
+              '$tab ${row.name}: пол в файле «${row.sex}», в справочнике «${known.sex}»',
+            ),
+          );
+        }
         if (row.shift.isNotEmpty && known.shift != row.shift) {
           issues.add(
             ImportIssue(
@@ -287,6 +328,22 @@ RotationList parseRotationXlsx(
     }
   }
 
+  // One rotation = one date, as in the backend: everyone on «Заезд» arrives
+  // that day and everyone on «Выезд» leaves that day.
+  final dataDate = _rotationDate(arrivals, departures, issues);
+  if (dataDate != null) {
+    if (date != null && date != dataDate) {
+      issues.add(
+        ImportIssue(
+          IssueLevel.warn,
+          '—',
+          0,
+          'В заголовке дата ${_dm(date)}, а в строках ${_dm(dataDate)}: считаем пересменку на ${_dm(dataDate)}',
+        ),
+      );
+    }
+    date = dataDate;
+  }
   date ??= parseDate(fileName) ??
       arrivals.map((a) => a.from).whereType<DateTime>().firstOrNull ??
       departures.map((d) => d.to ?? d.from).whereType<DateTime>().firstOrNull;
@@ -339,4 +396,37 @@ String _camp(String v) {
   if (s.contains('2700') || s == 'рудник') return kCamp2700;
   if (s.contains('пионер') || s.contains('1800')) return kPioneer;
   return '';
+}
+
+/// The date most rows agree on. Rows with another date are blocking issues.
+DateTime? _rotationDate(
+  List<RotationRow> arrivals,
+  List<RotationRow> departures,
+  List<ImportIssue> issues,
+) {
+  final dated = <(RotationRow, DateTime, bool)>[
+    for (final a in arrivals)
+      if (a.from != null) (a, a.from!, false),
+    for (final d in departures)
+      if (d.to != null) (d, d.to!, true),
+  ];
+  if (dated.isEmpty) return null;
+  final count = <DateTime, int>{};
+  for (final (_, d, _) in dated) {
+    count[d] = (count[d] ?? 0) + 1;
+  }
+  final main = count.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+  for (final (r, d, out) in dated) {
+    if (d == main) continue;
+    issues.add(
+      ImportIssue(
+        IssueLevel.block,
+        out ? 'Выезд' : 'Заезд',
+        r.line,
+        '${r.tab} ${r.name}: дата ${out ? 'выезда' : 'заезда'} ${_dm(d)}, а у остальных ${_dm(main)}. '
+            'В одном файле только одна пересменка',
+      ),
+    );
+  }
+  return main;
 }
