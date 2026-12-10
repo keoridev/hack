@@ -14,14 +14,16 @@ import 'package:go_router/go_router.dart';
 /// (и черновику загруженного списка), гости и нехватка мест на пересменку.
 /// Строки строятся лениво (ListView.builder), полосы позиционируются абсолютно.
 
-const double _rowH = 28;
-const double _monthH = 20;
-const double _dayH = 32;
-const double _freeH = 24;
+const double _rowH = 36;
+const double _monthH = 22;
+const double _dayH = 36;
+const double _freeH = 28;
 const double _headH = _monthH + _dayH + _freeH;
-const double _labelW = 150;
-const _zooms = [16.0, 28.0, 44.0];
+const double _labelW = 190;
 const _periods = [7, 14, 30, 90];
+const _freeFill = Color(0xFFDDF3F1);
+const _freeLine = Color(0xFF8ACFCA);
+const _plannedFill = Color(0xFFE6E6E6);
 const _monthNames = ['', 'январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const _wd = ['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
 
@@ -37,12 +39,11 @@ String _plural(int n, String one, String few, String many) {
   return many;
 }
 
-enum _Filter { all, free, full }
+enum _Filter { all, free }
 
 String _filterLabel(_Filter f) => switch (f) {
-      _Filter.all => 'Все',
-      _Filter.free => 'Есть свободные дни',
-      _Filter.full => 'Заняты весь период',
+      _Filter.all => 'Все кровати',
+      _Filter.free => 'Только где есть места',
     };
 
 /// Одно проживание на кровати: текущее или плановое (по прогнозу пересменок).
@@ -74,6 +75,7 @@ class _Data {
     required this.freeDays,
     required this.freeByDay,
     required this.shortages,
+    required this.occ,
   });
 
   final List<DateTime> days;
@@ -82,6 +84,9 @@ class _Data {
   final Map<String, int> freeDays;
   final List<int> freeByDay;
   final List<_Shortage> shortages;
+
+  /// Per bed: 1 — occupied that day, 0 — free (repair rooms are all 1).
+  final Map<String, Uint8List> occ;
 }
 
 class CalendarPage extends StatefulWidget {
@@ -94,12 +99,11 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage> {
   // Период и масштаб запоминаются между переходами по меню
   static int _period = 30;
-  static double _zoom = 28;
 
   String camp = kPioneer;
   String? corpus;
   DateTime from = _day(kAdminNow);
-  _Filter filter = _Filter.all;
+  static _Filter filter = _Filter.free;
   String q = '';
   Timer? _debounce;
   final _search = TextEditingController();
@@ -160,6 +164,7 @@ class _CalendarPageState extends State<CalendarPage> {
     // Занятость по дням и свободные кровати
     final freeDays = <String, int>{};
     final freeByDay = List<int>.filled(n, 0);
+    final occ = <String, Uint8List>{};
     for (final b in beds) {
       final repair = s.model.roomById[b.roomId]!.repair;
       final row = Uint8List(n);
@@ -170,6 +175,8 @@ class _CalendarPageState extends State<CalendarPage> {
           row[d] = 1;
         }
       }
+      if (repair) row.fillRange(0, n, 1);
+      occ[b.id] = row;
       var free = 0;
       if (!repair) {
         for (var d = 0; d < n; d++) {
@@ -197,7 +204,7 @@ class _CalendarPageState extends State<CalendarPage> {
       if (gst > 0) shortages.add(_Shortage(d, 'guest', gst, r.fileName));
     }
 
-    return _Data(days: days, beds: beds, items: items, freeDays: freeDays, freeByDay: freeByDay, shortages: shortages);
+    return _Data(days: days, beds: beds, items: items, freeDays: freeDays, freeByDay: freeByDay, shortages: shortages, occ: occ);
   }
 
   void _shift(int k) => setState(() => from = _add(from, k * math.max(7, (_period / 2).round())));
@@ -220,7 +227,6 @@ class _CalendarPageState extends State<CalendarPage> {
     final beds = d.beds.where((b) {
       final free = d.freeDays[b.id] ?? 0;
       if (filter == _Filter.free && free == 0) return false;
-      if (filter == _Filter.full && free > 0) return false;
       if (ql.isEmpty) return true;
       return b.id.toLowerCase().contains(ql) ||
           b.roomId.toLowerCase().contains(ql) ||
@@ -249,7 +255,7 @@ class _CalendarPageState extends State<CalendarPage> {
             onChanged: (v) => setState(() => corpus = v),
           ),
           SizedBox(
-            width: 360,
+            width: 320,
             child: TextField(
               controller: _search,
               onChanged: (v) {
@@ -257,7 +263,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 _debounce = Timer(const Duration(milliseconds: 140), () => setState(() => q = v.trim()));
               },
               decoration: InputDecoration(
-                hintText: 'Кровать, комната, ФИО или таб. №',
+                hintText: 'Комната, ФИО или таб. №',
                 prefixIcon: const Icon(Icons.search, color: AA.gray),
                 suffixIcon: q.isEmpty
                     ? null
@@ -274,100 +280,136 @@ class _CalendarPageState extends State<CalendarPage> {
         ]),
         const SizedBox(height: 12),
         Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Btn('Назад', icon: Icons.chevron_left, small: true, onPressed: () => _shift(-1)),
-          Btn('Сегодня',
-              small: true,
-              kind: from == _today ? BtnKind.dark : BtnKind.outline,
-              onPressed: () => setState(() => from = _today)),
-          Btn('Вперёд', icon: Icons.chevron_right, small: true, onPressed: () => _shift(1)),
-          Text('${dmy(from)} — ${dmy(last)}', style: const TextStyle(fontSize: 14, color: AA.gray, fontFeatures: AA.tnum)),
+          _navButton(Icons.chevron_left, 'Раньше', () => _shift(-1)),
+          SizedBox(
+            width: 250,
+            child: Text('${dmy(from)} — ${dmy(last)}',
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, fontFeatures: AA.tnum)),
+          ),
+          _navButton(Icons.chevron_right, 'Позже', () => _shift(1)),
+          if (from != _today) Btn('К сегодня', small: true, kind: BtnKind.dark, onPressed: () => setState(() => from = _today)),
           Segments<int>(
             values: _periods,
             value: _period,
             label: (p) => switch (p) { 7 => 'Неделя', 14 => '2 недели', 30 => 'Месяц', _ => '3 месяца' },
             onChanged: (p) => setState(() => _period = p),
           ),
-          Segments<double>(
-            values: _zooms,
-            value: _zoom,
-            label: (z) => z == 16 ? 'Мелко' : z == 28 ? 'Обычно' : 'Крупно',
-            onChanged: (z) => setState(() => _zoom = z),
-          ),
           Segments<_Filter>(values: _Filter.values, value: filter, label: _filterLabel, onChanged: (f) => setState(() => filter = f)),
         ]),
+        const SizedBox(height: 16),
+        _summary(d),
         const SizedBox(height: 14),
         _legend(beds.length),
-        const SizedBox(height: 12),
-        if (d.shortages.isNotEmpty) ...[_alert(d), const SizedBox(height: 12)],
+        const SizedBox(height: 10),
       ],
       table: _grid(s, d, beds),
     );
   }
 
+  Widget _navButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AA.rButton), side: const BorderSide(color: AA.gray300)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AA.rButton),
+            onTap: onTap,
+            child: SizedBox(width: 44, height: 44, child: Icon(icon, color: AA.black)),
+          ),
+        ),
+      );
+
+  /// The three answers a commandant needs before looking at the grid.
+  Widget _summary(_Data d) {
+    final todayIdx = _diff(from, _today);
+    final freeNow = todayIdx >= 0 && todayIdx < d.freeByDay.length ? d.freeByDay[todayIdx] : null;
+    var minI = 0;
+    for (var i = 1; i < d.freeByDay.length; i++) {
+      if (d.freeByDay[i] < d.freeByDay[minI]) minI = i;
+    }
+    final minFree = d.freeByDay.isEmpty ? 0 : d.freeByDay[minI];
+    final totals = d.shortages.where((x) => x.kind == 'total').toList();
+
+    Widget card({required String label, required String value, required String note, Color color = AA.black, VoidCallback? onTap}) =>
+        Expanded(
+          child: Material(
+            color: AA.gray100,
+            borderRadius: BorderRadius.circular(AA.rInput),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AA.rInput),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label.toUpperCase(), style: AA.label(AA.orange)),
+                  const SizedBox(height: 6),
+                  Text(value, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w500, color: color, fontFeatures: AA.tnum)),
+                  const SizedBox(height: 2),
+                  Text(note, style: const TextStyle(fontSize: 13, color: AA.gray)),
+                ]),
+              ),
+            ),
+          ),
+        );
+
+    return Row(children: [
+      card(
+        label: freeNow != null ? 'Свободно сегодня' : 'Свободно ${dmy(from)}',
+        value: '${freeNow ?? (d.freeByDay.isEmpty ? 0 : d.freeByDay.first)}',
+        note: '${_plural(freeNow ?? 0, 'кровать', 'кровати', 'кроватей')} · ${campShort(camp)}${corpus != null ? ' · $corpus' : ''}',
+        color: AA.norma,
+      ),
+      const SizedBox(width: 12),
+      card(
+        label: 'Меньше всего мест',
+        value: '$minFree',
+        note: d.days.isEmpty ? '' : '${dmy(d.days[minI])}, ${_wd[d.days[minI].weekday]}',
+        color: minFree == 0 ? AA.avariya : minFree <= 5 ? AA.orange : AA.black,
+        onTap: d.days.isEmpty ? null : () => setState(() => from = d.days[minI]),
+      ),
+      const SizedBox(width: 12),
+      totals.isEmpty
+          ? card(label: 'Нехватка мест', value: 'Нет', note: 'всем хватает за период', color: AA.norma)
+          : card(
+              label: 'Нехватка мест',
+              value: '−${totals.first.missing}',
+              note: 'пересменка ${dmy(totals.first.date)}${_extra(d, totals.first.date)}'
+                  '${totals.length > 1 ? ' и ещё ${totals.length - 1}' : ''} · нажмите',
+              color: AA.avariya,
+              onTap: () => setState(() => from = totals.first.date),
+            ),
+    ]);
+  }
+
   Widget _legend(int count) {
     Widget sw(Widget box, String text) => Row(mainAxisSize: MainAxisSize.min, children: [box, const SizedBox(width: 6), Text(text)]);
-    Widget box({Color fill = AA.inverted, Color border = AA.inverted, double bw = 1, bool night = false, double opacity = 1}) => Opacity(
-          opacity: opacity,
-          child: Container(
-            width: 28,
-            height: 14,
-            decoration: BoxDecoration(color: fill, border: Border.all(color: border, width: bw), borderRadius: BorderRadius.circular(3)),
-            alignment: Alignment.centerLeft,
-            child: night ? Container(width: 3, color: AA.yellow) : null,
+    Widget box(Color fill, {Color? border, IconData? icon}) => Container(
+          width: 30,
+          height: 16,
+          decoration: BoxDecoration(
+            color: fill,
+            border: Border.all(color: border ?? fill, width: border != null ? 1.5 : 0),
+            borderRadius: BorderRadius.circular(4),
           ),
+          child: icon != null ? Icon(icon, size: 11, color: AA.yellow) : null,
         );
     return DefaultTextStyle.merge(
       style: const TextStyle(fontSize: 13, color: AA.darkGray),
       child: Row(children: [
         Expanded(
-          child: Wrap(spacing: 18, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            sw(box(), 'Сотрудник · дневная'),
-            sw(box(fill: AA.darkGray, border: AA.black, night: true), 'Сотрудник · ночная'),
-            sw(box(fill: Colors.white, border: AA.orange, bw: 2), 'Гость'),
-            sw(box(fill: AA.gray, border: AA.black, opacity: .75), 'Плановый заезд'),
-            sw(box(fill: AA.avariya, border: AA.avariya), 'Не хватает мест'),
-            sw(Container(width: 2, height: 14, color: AA.orange), 'Сегодня'),
-            const Text('Клик по кровати — открыть её в номерном фонде', style: TextStyle(fontSize: 12, color: AA.gray)),
+          child: Wrap(spacing: 20, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            sw(box(_freeFill, border: _freeLine), 'Свободно'),
+            sw(box(AA.inverted), 'Живёт сейчас'),
+            sw(box(AA.inverted, icon: Icons.nightlight_round), 'Ночная смена'),
+            sw(box(_plannedFill, border: AA.lightGray), 'Приедет по пересменке'),
+            sw(box(AA.yellowSoft, border: AA.orange), 'Гость'),
+            sw(Container(width: 3, height: 16, color: AA.orange), 'Сегодня'),
           ]),
         ),
-        Text('$count ${_plural(count, 'кровать', 'кровати', 'кроватей')}', style: const TextStyle(fontSize: 13, color: AA.gray)),
-      ]),
-    );
-  }
-
-  Widget _alert(_Data d) {
-    final totals = d.shortages.where((x) => x.kind == 'total').toList();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AA.rInput),
-        border: Border.all(color: AA.avariya, width: 1.2),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('НЕ ХВАТАЕТ МЕСТ', style: AA.label(AA.avariya)),
-        const SizedBox(height: 6),
-        for (final t in totals)
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: () => setState(() => from = t.date),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: 'Пересменка ${dmy(t.date)}', style: const TextStyle(fontWeight: FontWeight.w500, decoration: TextDecoration.underline)),
-                    TextSpan(
-                      text: ': без кровати ${t.missing} '
-                          '${_plural(t.missing, 'человек', 'человека', 'человек')}'
-                          '${_extra(d, t.date)} · ${t.file}',
-                    ),
-                  ]),
-                  style: const TextStyle(fontSize: 15, height: 1.45, color: AA.darkGray),
-                ),
-              ),
-            ),
-          ),
+        Text('$count ${_plural(count, 'кровать', 'кровати', 'кроватей')} · клик откроет комнату',
+            style: const TextStyle(fontSize: 13, color: AA.gray)),
       ]),
     );
   }
@@ -397,7 +439,7 @@ class _CalendarPageState extends State<CalendarPage> {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(builder: (context, c) {
         final n = d.days.length;
-        final dayW = math.max(_zoom, ((c.maxWidth - _labelW) / n).floorToDouble());
+        final dayW = math.max(_period > 30 ? 16.0 : 30.0, ((c.maxWidth - _labelW) / n).floorToDouble());
         final width = _labelW + n * dayW;
         final todayIdx = _diff(from, _today);
         final kinds = [for (final k in ['total', 'female', 'guest']) if (d.shortages.any((x) => x.kind == k)) k];
@@ -487,7 +529,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 if (dayW >= 28 || i.isEven)
                   Text('${d.days[i].day}',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 14,
                         height: 1.1,
                         fontFeatures: AA.tnum,
                         fontWeight: i == todayIdx ? FontWeight.w600 : FontWeight.w400,
@@ -496,8 +538,8 @@ class _CalendarPageState extends State<CalendarPage> {
                 if (dayW >= 28)
                   Text(_wd[d.days[i].weekday],
                       style: TextStyle(
-                        fontSize: 9,
-                        height: 1.1,
+                        fontSize: 10,
+                        height: 1.2,
                         color: i == todayIdx ? AA.black : _weekend(d.days[i]) ? AA.orange : AA.gray,
                       )),
               ]),
@@ -509,25 +551,21 @@ class _CalendarPageState extends State<CalendarPage> {
             top: _monthH + _dayH,
             width: dayW,
             height: _freeH,
-            child: Tooltip(
-              message: '${dmy(d.days[i])}: свободно ${d.freeByDay[i]} ${_plural(d.freeByDay[i], 'кровать', 'кровати', 'кроватей')}',
-              waitDuration: const Duration(milliseconds: 400),
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: d.freeByDay[i] == 0 ? AA.avariya : null,
-                  border: const Border(left: BorderSide(color: AA.gray200), top: BorderSide(color: AA.gray200)),
-                ),
-                child: dayW >= 28 || d.freeByDay[i] == 0
-                    ? Text('${d.freeByDay[i]}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: AA.tnum,
-                          color: d.freeByDay[i] == 0 ? Colors.white : AA.norma,
-                        ))
-                    : null,
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: d.freeByDay[i] == 0 ? AA.avariya : d.freeByDay[i] <= 5 ? AA.yellowSoft : _freeFill,
+                border: const Border(left: BorderSide(color: Colors.white), top: BorderSide(color: AA.gray200)),
               ),
+              child: dayW >= 24 || d.freeByDay[i] == 0
+                  ? Text('${d.freeByDay[i]}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: AA.tnum,
+                        color: d.freeByDay[i] == 0 ? Colors.white : d.freeByDay[i] <= 5 ? AA.orange : AA.norma,
+                      ))
+                  : null,
             ),
           ),
         _sticky(
@@ -539,10 +577,7 @@ class _CalendarPageState extends State<CalendarPage> {
             decoration: const BoxDecoration(color: Colors.white, border: Border(right: BorderSide(color: AA.gray300))),
             child: Row(children: [
               const Expanded(child: Text('КРОВАТЬ', style: small)),
-              Tooltip(
-                message: 'Свободных дней у кровати за период',
-                child: Text('своб.', style: small.copyWith(fontWeight: FontWeight.w400, letterSpacing: 0, color: AA.lightGray)),
-              ),
+              Text('СВОБ. ДНЕЙ', style: small.copyWith(color: AA.lightGray)),
             ]),
           ),
         ),
@@ -556,7 +591,7 @@ class _CalendarPageState extends State<CalendarPage> {
               color: Colors.white,
               border: Border(right: BorderSide(color: AA.gray300), top: BorderSide(color: AA.gray200)),
             ),
-            child: const Tooltip(message: 'Сколько кроватей свободно в этот день', child: Text('СВОБОДНО', style: small)),
+            child: const Text('СВОБОДНО КРОВАТЕЙ', style: small),
           ),
         ),
       ]),
@@ -624,6 +659,7 @@ class _CalendarPageState extends State<CalendarPage> {
                 newRoom: newRoom,
                 repair: room.repair,
                 hover: h == i,
+                occ: d.occ[bed.id],
               ),
             ),
           ),
@@ -660,25 +696,30 @@ class _CalendarPageState extends State<CalendarPage> {
                       ),
                     ),
                     child: Row(children: [
-                      Text(bed.id,
+                      Text('${room.corpus}-${room.short}',
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 14,
+                            fontWeight: newRoom ? FontWeight.w600 : FontWeight.w400,
                             fontFeatures: AA.tnum,
-                            color: room.repair ? AA.lightGray : AA.black,
+                            color: room.repair ? AA.lightGray : newRoom ? AA.black : AA.gray,
                           )),
+                      Text('  · кр. ${bed.number}',
+                          style: TextStyle(fontSize: 12, color: room.repair ? AA.lightGray : AA.gray, fontFeatures: AA.tnum)),
                       if (room.female) ...[
                         const SizedBox(width: 6),
-                        const Text('Ж', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AA.orange)),
+                        const Text('Ж', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AA.orange)),
                       ],
                       const Spacer(),
-                      Text(room.repair ? '—' : '$free',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            fontFeatures: AA.tnum,
-                            color: free == 0 ? AA.lightGray : AA.norma,
-                          )),
+                      if (room.repair)
+                        const Text('ремонт', style: TextStyle(fontSize: 12, color: AA.lightGray))
+                      else
+                        Text(free == 0 ? '—' : '$free',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: AA.tnum,
+                              color: free == 0 ? AA.lightGray : AA.norma,
+                            )),
                     ]),
                   ),
                 ),
@@ -709,12 +750,10 @@ class _CalendarPageState extends State<CalendarPage> {
     final label = w > 110 ? name : w > 40 ? shortName : '';
 
     final (Color fill, Color border, double bw, Color text) = guest
-        ? (Colors.white, AA.orange, 2.0, AA.black)
+        ? (AA.yellowSoft, AA.orange, 1.5, AA.black)
         : it.planned
-            ? (AA.gray, AA.black, 1.0, Colors.white)
-            : night
-                ? (AA.darkGray, AA.black, 1.0, Colors.white)
-                : (AA.inverted, AA.inverted, 1.0, Colors.white);
+            ? (_plannedFill, AA.lightGray, 1.0, AA.darkGray)
+            : (AA.inverted, AA.inverted, 1.0, Colors.white);
     final radius = BorderRadius.horizontal(
       left: Radius.circular(g.clipStart ? 0 : 4),
       right: Radius.circular(g.clipEnd ? 0 : 4),
@@ -725,8 +764,8 @@ class _CalendarPageState extends State<CalendarPage> {
 
     return Positioned(
       left: _labelW + g.left + 1,
-      top: 4,
-      bottom: 4,
+      top: 5,
+      bottom: 5,
       width: w,
       child: Tooltip(
         message: '$name · $who\n${dmy(it.stay.from)} — ${dmy(it.stay.to)}${it.planned ? ' · плановый заезд по пересменке' : ''}',
@@ -736,12 +775,16 @@ class _CalendarPageState extends State<CalendarPage> {
           child: GestureDetector(
             onTap: () => _openBed(bed),
             child: Opacity(
-              opacity: it.planned ? 0.78 : 1,
+              opacity: 1,
               child: Container(
                 decoration: BoxDecoration(color: fill, borderRadius: radius, border: Border.all(color: border, width: bw)),
                 clipBehavior: Clip.antiAlias,
                 child: Row(children: [
-                  if (night && !it.planned) Container(width: 3, color: AA.yellow),
+                  if (night && w > 24)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 5),
+                      child: Icon(Icons.nightlight_round, size: 12, color: it.planned ? AA.gray : AA.yellow),
+                    ),
                   if (label.isNotEmpty)
                     Expanded(
                     child: Padding(
@@ -750,7 +793,7 @@ class _CalendarPageState extends State<CalendarPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           softWrap: false,
-                          style: TextStyle(fontSize: 11, height: 1.1, color: text)),
+                          style: TextStyle(fontSize: 13, height: 1.1, color: text)),
                     ),
                   ),
                 ]),
@@ -772,8 +815,10 @@ class _RowPainter extends CustomPainter {
     required this.newRoom,
     required this.repair,
     required this.hover,
+    this.occ,
   });
 
+  final Uint8List? occ;
   final List<DateTime> days;
   final double dayW;
   final int todayIdx;
@@ -792,6 +837,12 @@ class _RowPainter extends CustomPainter {
     for (var i = 0; i < days.length; i++) {
       final x = x0 + i * dayW;
       if (!hover && _weekend(days[i])) canvas.drawRect(Rect.fromLTWH(x, 0, dayW, size.height), weekend);
+      if (!repair && occ != null && i < occ!.length && occ![i] == 0) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromLTWH(x + 1, 5, dayW - 2, size.height - 10), const Radius.circular(3)),
+          Paint()..color = _freeFill,
+        );
+      }
       canvas.drawLine(Offset(x + 0.5, 0), Offset(x + 0.5, size.height), line);
     }
     if (repair) {
@@ -815,5 +866,11 @@ class _RowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RowPainter o) =>
-      o.dayW != dayW || o.days != days || o.todayIdx != todayIdx || o.newRoom != newRoom || o.repair != repair || o.hover != hover;
+      o.dayW != dayW ||
+      o.days != days ||
+      o.todayIdx != todayIdx ||
+      o.newRoom != newRoom ||
+      o.repair != repair ||
+      o.hover != hover ||
+      o.occ != occ;
 }
