@@ -186,14 +186,28 @@ class _AssistantPageState extends State<AssistantPage> {
         constraints: const BoxConstraints(maxWidth: 1040),
         child: Column(children: [
           Expanded(child: ListView(controller: _scroll, padding: EdgeInsets.fromLTRB(inset, 24, inset, 16), children: [
-            Row(children: [
-              Expanded(child: Text('Помощник', style: Theme.of(context).textTheme.headlineMedium)),
-              IconButton(
-                tooltip: _key == null ? 'Перечитать файл ключа' : 'Отключить ИИ',
-                onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() { _key = null; _previousPlan = null; })),
-                icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_outlined)),
-              IconButton(tooltip: 'Очистить чат', onPressed: _clear, icon: const Icon(Icons.delete_outline)),
+            Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('Помощник', style: Theme.of(context).textTheme.headlineMedium),
+              const Text('Эксперимент · только чтение', style: TextStyle(color: AA.gray)),
             ]),
+            const SizedBox(height: 8),
+            const Text('Проверяйте загрузку лагерей, риски пересменок и варианты заезда.',
+              style: TextStyle(fontSize: 16, height: 1.45)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() { _key = null; _previousPlan = null; })),
+                icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_outlined),
+                label: Text(_keyLoading ? 'Подключение…' : _key == null ? 'Подключить ИИ' : 'Отключить ИИ'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48))),
+              TextButton.icon(onPressed: _clear, icon: const Icon(Icons.delete_outline),
+                label: const Text('Очистить чат'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+            ]),
+            const SizedBox(height: 8),
+            Text(_key == null
+                ? 'Для свободных вопросов подключите ИИ. Готовые действия доступны без интернета.'
+                : 'Не вводите личные данные: вопросы отправляются во внешний ИИ.',
+              style: const TextStyle(color: AA.gray, fontSize: 13)),
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final entry in const {
@@ -237,7 +251,7 @@ class _AssistantPageState extends State<AssistantPage> {
               ])),
             const SizedBox(height: 20),
             if (_turns.isEmpty) _surface(const Padding(padding: EdgeInsets.all(20),
-              child: Text('Чем могу помочь?',
+              child: Text('Выберите готовый вопрос или напишите свой.',
                 style: TextStyle(fontSize: 16, height: 1.5)))),
             for (final turn in _turns) ...[
               _TurnCard(turn: turn, stale: turn.revision != store.version,
@@ -262,7 +276,6 @@ class _AssistantPageState extends State<AssistantPage> {
               decoration: InputDecoration(labelText: 'Вопрос о лагере', hintText: 'Когда ожидается нехватка мест?',
                 suffixIcon: IconButton(tooltip: 'Отправить', onPressed: _busy || _keyLoading ? null : () => _send(_question.text),
                   icon: const Icon(Icons.arrow_upward)))),
-            Text(_key != null ? 'Не вводите личные данные: вопрос отправляется во внешний ИИ.' : 'Без ИИ доступны готовые действия.', style: const TextStyle(color: AA.gray, fontSize: 12)),
           ])),
         ]),
       )));
@@ -287,6 +300,8 @@ class _TurnCard extends StatelessWidget {
         child: Text(turn.question, style: const TextStyle(fontSize: 16)))),
       const SizedBox(height: 12),
       _surface(Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('РАСЧЁТ · ДАННЫЕ ПРИЛОЖЕНИЯ', style: TextStyle(color: AA.gray, fontSize: 12, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
         Text(r.title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         if (stale) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Данные изменились. Повторите запрос.', style: TextStyle(fontWeight: FontWeight.w600))),
@@ -304,7 +319,6 @@ class _TurnCard extends StatelessWidget {
         if (turn.commentary != null) ...[
           const Divider(height: 28),
           SelectableText(turn.commentary!, style: const TextStyle(fontSize: 15, height: 1.5)),
-          const Text('Пояснение справочное; расчёт приведён выше.', style: TextStyle(color: AA.gray, fontSize: 12)),
         ],
         if (turn.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(turn.error!)),
         if (retry != null) TextButton.icon(onPressed: retry, icon: const Icon(Icons.refresh),
