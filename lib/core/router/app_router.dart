@@ -2,6 +2,7 @@ import 'package:app_base/core/router/app_routes.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/features/admin/presentation/admin_shell.dart';
 import 'package:app_base/features/admin/presentation/pages/access_page.dart';
+import 'package:app_base/features/assistant/presentation/assistant_page.dart';
 import 'package:app_base/features/admin/presentation/pages/import_page.dart';
 import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
 import 'package:app_base/features/admin/presentation/pages/people_page.dart';
@@ -53,6 +54,7 @@ abstract final class AppRouter {
             routes: [
               GoRoute(path: '/admin', pageBuilder: (_, _) => const NoTransitionPage(child: OverviewPage())),
               GoRoute(path: '/admin/reports', pageBuilder: (_, _) => const NoTransitionPage(child: AdminReportsPage())),
+              GoRoute(path: '/admin/assistant', pageBuilder: (_, _) => const NoTransitionPage(child: AssistantPage())),
               GoRoute(path: '/admin/import', pageBuilder: (_, _) => const NoTransitionPage(child: ImportPage())),
               GoRoute(
                 path: '/admin/rooms',

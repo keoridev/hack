@@ -17,6 +17,7 @@ class AdminNav {
 
 const kAdminNav = [
   AdminNav('/admin', 'Обзор', Icons.space_dashboard_outlined),
+  AdminNav('/admin/assistant', 'Помощник', Icons.auto_awesome_outlined),
   AdminNav('/admin/reports', 'Заявки', Icons.build_outlined),
   AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
@@ -117,8 +118,8 @@ class _Sidebar extends StatelessWidget {
               child: Text('ВАХТОВЫЕ ЛАГЕРЯ · ДЖЕРУЙ', style: AA.label(AA.gray)),
             ),
             const SizedBox(height: 32),
-            for (final n in kAdminNav) _NavItem(item: n, active: n == active),
-            const Spacer(),
+            Expanded(child: ListView(padding: EdgeInsets.zero, children: [for (final n in kAdminNav) _NavItem(item: n, active: n == active)])),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(16)),
