@@ -2,6 +2,7 @@ import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/assistant/domain/assistant_engine.dart';
+import 'package:app_base/features/assistant/domain/assistant_plan.dart';
 import 'package:app_base/features/assistant/data/groq_client.dart';
 import 'package:app_base/features/assistant/data/groq_key_loader.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +30,8 @@ class _AssistantPageState extends State<AssistantPage> {
   final _turns = <_Turn>[];
   final _groq = GroqClient();
   String? _key;
+  AssistantPlan? _previousPlan;
+  bool _planning = false;
   bool _keyLoading = true;
 
   @override
@@ -67,28 +70,59 @@ class _AssistantPageState extends State<AssistantPage> {
     });
   }
 
-  Future<void> _send(String value, {int? scenarioCount}) async {
+  Future<void> _send(String value, {AssistantIntent? directIntent, int? scenarioCount}) async {
     final q = value.trim();
     if (_busy || q.isEmpty || q.length > 500) return;
     final store = context.admin;
     final engine = AssistantEngine(store);
-    final intent = scenarioCount != null ? AssistantIntent.simulation : classifyQuestion(q);
-    final profile = engine.profiles.where((p) => AssistantEngine.profileLabel(p) == _profile).firstOrNull;
-    final count = scenarioCount ?? arrivalCount(q);
-    AssistantReport report;
-    try {
-      report = intent == AssistantIntent.simulation && profile != null && count != null
-        ? engine.simulate(count: count, profile: profile, afterForecast: _date)
-        : engine.report(intent);
-    } catch (_) {
-      report = AssistantReport(AssistantIntent.unknown, 'Расчёт не выполнен', 'Проверьте исходные данные. Данные лагеря не изменены.', {});
-    }
-    final turn = _Turn(q, report, store.version);
     final key = _key;
-    final cloud = key != null && report.facts.isNotEmpty;
     final generation = ++_generation;
+    final initialRevision = store.version;
     setState(() {
       _question.clear();
+      _busy = true;
+      _planning = directIntent == null && scenarioCount == null && key != null;
+    });
+    AssistantReport report;
+    try {
+      if (scenarioCount != null) {
+        _previousPlan = null;
+        final profile = engine.profiles.where((p) => AssistantEngine.profileLabel(p) == _profile).firstOrNull;
+        report = profile == null ? engine.report(AssistantIntent.simulation)
+          : engine.simulate(count: scenarioCount, profile: profile, afterForecast: _date);
+      } else if (directIntent != null) {
+        _previousPlan = null;
+        report = engine.report(directIntent);
+      } else if (key == null) {
+        report = AssistantReport(AssistantIntent.unknown, 'Локальный режим',
+          'Для понимания свободного текста подключите Groq. Готовые вопросы и форма «Что, если» работают без интернета.', {});
+      } else {
+        final plan = await _groq.planQuestion(q, key, accountingDate: store.appliedUntil,
+          forecastDates: store.forecast.map((f) => f.result.date).toList(), previous: _previousPlan);
+        if (!mounted || generation != _generation) return;
+        if (store.version != initialRevision) {
+          _previousPlan = null;
+          report = AssistantReport(AssistantIntent.unknown, 'Данные изменились',
+            'Повторите вопрос, чтобы использовать актуальное состояние.', {});
+        } else {
+          _previousPlan = plan.intent == AssistantIntent.simulation ? plan : null;
+          report = executeAssistantPlan(engine, plan);
+        }
+      }
+    } on GroqFailure catch (e) {
+      if (!mounted || generation != _generation) return;
+      report = AssistantReport(AssistantIntent.unknown, 'Запрос не распознан',
+        e.message + ' Готовые действия доступны без ИИ.', {});
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      report = AssistantReport(AssistantIntent.unknown, 'Расчёт не выполнен',
+        'Проверьте исходные данные. Данные лагеря не изменены.', {});
+    }
+    if (!mounted || generation != _generation) return;
+    final turn = _Turn(q, report, store.version);
+    final cloud = key != null && report.facts.isNotEmpty;
+    setState(() {
+      _planning = false;
       _turns.add(turn);
       if (_turns.length > 30) _turns.removeAt(0);
       _busy = cloud;
@@ -113,6 +147,8 @@ class _AssistantPageState extends State<AssistantPage> {
   void _clear() => setState(() {
     _generation++;
     _busy = false;
+    _planning = false;
+    _previousPlan = null;
     _turns.clear();
     _question.clear();
   });
@@ -133,12 +169,12 @@ class _AssistantPageState extends State<AssistantPage> {
               const Text('Эксперимент · только чтение', style: TextStyle(color: AA.gray)),
             ]),
             const SizedBox(height: 8),
-            const Text('Проверяйте загрузку лагерей, риски пересменок и варианты заезда. Числа рассчитывает движок, ИИ лишь поясняет.',
+            const Text('Проверяйте загрузку лагерей, риски пересменок и варианты заезда. GPT-OSS 120B понимает вопросы, числа рассчитывает движок.',
               style: TextStyle(fontSize: 16, height: 1.45)),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
-                onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() => _key = null)),
+                onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() { _key = null; _previousPlan = null; })),
                 icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_done_outlined),
                 label: Text(_keyLoading ? 'Читаем конфигурацию…' : _key == null ? 'Локально · перечитать ключ' : 'Ключ Groq загружен · отключить'),
                 style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48))),
@@ -148,13 +184,18 @@ class _AssistantPageState extends State<AssistantPage> {
             const SizedBox(height: 8),
             Text(_key == null
                 ? 'Groq необязателен. Файл groq_key.txt — в рабочей папке или рядом с приложением (десктоп).'
-                : 'В Groq отправляются только тип запроса и числовые показатели, без текста вопроса и личных данных.',
+                : 'Свободный вопрос отправляется в Groq для понимания. Не вводите имена, ПИН-коды и табельные номера. База сотрудников не отправляется.',
               style: const TextStyle(color: AA.gray, fontSize: 13)),
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final q in ['Сколько свободных мест?', 'Прогноз пересменок', 'Объясни черновик', 'Ошибки Excel'])
-                OutlinedButton(onPressed: _busy ? null : () => _send(q),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)), child: Text(q)),
+              for (final entry in const {
+                'Сколько свободных мест?': AssistantIntent.occupancy,
+                'Прогноз пересменок': AssistantIntent.forecast,
+                'Объясни черновик': AssistantIntent.draft,
+                'Ошибки Excel': AssistantIntent.import,
+              }.entries)
+                OutlinedButton(onPressed: _busy ? null : () => _send(entry.key, directIntent: entry.value),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)), child: Text(entry.key)),
             ]),
             const SizedBox(height: 16),
             _surface(ExpansionTile(title: const Text('Что, если: дополнительный заезд'),
@@ -194,18 +235,18 @@ class _AssistantPageState extends State<AssistantPage> {
               _TurnCard(turn: turn, stale: turn.revision != store.version),
               const SizedBox(height: 16),
             ],
-            if (_busy) Semantics(liveRegion: true, child: const Padding(padding: EdgeInsets.all(8),
-              child: Row(children: [SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                SizedBox(width: 12), Expanded(child: Text('Groq готовит пояснение…'))]))),
+            if (_busy) Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.all(8),
+              child: Row(children: [const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 12), Expanded(child: Text(_planning ? 'Groq понимает вопрос…' : 'Groq готовит пояснение…'))]))),
           ])),
           const Divider(height: 1, color: AA.gray200),
           Padding(padding: EdgeInsets.fromLTRB(inset, 12, inset, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(controller: _question, enabled: !_busy, maxLength: 500, textInputAction: TextInputAction.send,
+            TextField(controller: _question, enabled: !_busy && !_keyLoading, maxLength: 500, textInputAction: TextInputAction.send,
               onSubmitted: (v) => _send(v),
               decoration: InputDecoration(labelText: 'Вопрос о лагере', hintText: 'Когда ожидается нехватка мест?',
-                suffixIcon: IconButton(tooltip: 'Отправить вопрос', onPressed: _busy ? null : () => _send(_question.text),
+                suffixIcon: IconButton(tooltip: _key != null ? 'Отправить вопрос в Groq' : 'Отправить локально', onPressed: _busy || _keyLoading ? null : () => _send(_question.text),
                   icon: const Icon(Icons.arrow_upward)))),
-            const Text('Только чтение · текст вопроса остаётся на устройстве', style: TextStyle(color: AA.gray, fontSize: 13)),
+            Text(_key != null ? 'Только чтение · текст вопроса передаётся в Groq' : 'Локальный режим · используйте готовые действия', style: const TextStyle(color: AA.gray, fontSize: 13)),
           ])),
         ]),
       )));

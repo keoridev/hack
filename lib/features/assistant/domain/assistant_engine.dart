@@ -15,24 +15,6 @@ class AssistantReport {
   Map<String, Object> get cloudPayload => {'intent': intent.name, 'metrics': facts};
 }
 
-AssistantIntent classifyQuestion(String question) {
-  final q = question.toLowerCase().replaceAll('ё', 'е');
-  if (RegExp(r'удали|подтверди|сохрани|отмени|назначь|пересели|измени|закрой|открой доступ').hasMatch(q)) return AssistantIntent.unknown;
-  if (RegExp(r'что,? если|моделир|гипотет|дополнительн|новых сотрудник|приезжа|приед|сможем ли|хватит ли').hasMatch(q)) return AssistantIntent.simulation;
-  if (RegExp(r'excel|xlsx|эксел|импорт|ошибк|таблиц').hasMatch(q)) return AssistantIntent.import;
-  if (RegExp(r'черновик|почему|объясни|решени|результат рассел').hasMatch(q)) return AssistantIntent.draft;
-  if (RegExp(r'прогноз|пересмен|будущ|риски|нехват|дефицит|завтра').hasMatch(q)) return AssistantIntent.forecast;
-  if (RegExp(r'мест|занят|свобод|загрузк|состояни|кроват|лагер|ремонт').hasMatch(q)) return AssistantIntent.occupancy;
-  return AssistantIntent.unknown;
-}
-
-int? arrivalCount(String question) {
-  final matches = RegExp(r'(?<![\d.,-])(\d{1,3})\s*(?:новых\s+|дополнительных\s+)?(?:сотрудник|человек|чел\b|вахтовик|работник)', caseSensitive: false).allMatches(question).toList();
-  if (matches.length != 1) return null;
-  final n = int.tryParse(matches.single.group(1)!);
-  return n != null && n >= 1 && n <= 200 ? n : null;
-}
-
 String _date(DateTime d) => d.toIso8601String().split('T').first;
 
 Map<String, int> _allocationFacts(AllocationResult r) => {
