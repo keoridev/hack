@@ -97,6 +97,7 @@ class AdminStore extends ChangeNotifier {
 
   void _changed() {
     version++;
+    if(_decisionUndoVersion!=version){_decisionUndo=null;_decisionUndoBeds=null;_decisionUndoVersion=null;}
     _peopleCache = null;
     _violations = null;
     notifyListeners();
@@ -540,6 +541,20 @@ class AdminStore extends ChangeNotifier {
   }
 
   Map<String, Person> _draftExtra = {};
+  AllocationResult? _decisionUndo;
+  Map<String,String>? _decisionUndoBeds;
+  int? _decisionUndoVersion;
+
+  bool get canUndoDecision => _decisionUndo!=null && _decisionUndoVersion==version && draft!=null;
+
+  String? undoDecisionOption(){
+    if(!canUndoDecision)return 'Черновик изменился: отмена недоступна';
+    draft=_decisionUndo;
+    manualBeds..clear()..addAll(_decisionUndoBeds!);
+    _decisionUndo=null;_decisionUndoBeds=null;_decisionUndoVersion=null;
+    log.add(LogEntry(DateTime.now(),kAdminUser,'Отменено последнее решение в черновике'));
+    _changed();return null;
+  }
 
   /// Recalculate the selected scenario against the live draft; the supplied
   /// projection itself is never trusted. Only draft state changes.
@@ -554,6 +569,9 @@ class AdminStore extends ChangeNotifier {
     if(fresh==null)return 'Этот вариант больше недоступен';
     final next=fresh.projected;
     if(Allocator(model,next.stays,extra:{..._draftExtra,...next.newPeople}).audit().isNotEmpty)return 'Решение не прошло проверку правил';
+    _decisionUndo=d;
+    _decisionUndoBeds=Map.of(manualBeds);
+    _decisionUndoVersion=version+1;
     draft=next;
     for(final change in fresh.changes){manualBeds[change.person.id]=change.toBed;}
     log.add(LogEntry(DateTime.now(),kAdminUser,'В черновик внесено решение: ${fresh.title}. Дополнительно расселены: ${fresh.resolved}; переносы: ${fresh.moves}',reason:reason.trim()));

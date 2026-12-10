@@ -3,6 +3,7 @@ import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/features/admin/presentation/admin_shell.dart';
 import 'package:app_base/features/admin/presentation/pages/access_page.dart';
 import 'package:app_base/features/admin/presentation/pages/import_page.dart';
+import 'package:app_base/features/admin/presentation/widgets/decision_center.dart';
 import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
 import 'package:app_base/features/admin/presentation/pages/people_page.dart';
 import 'package:app_base/features/admin/presentation/pages/rooms_page.dart';
@@ -54,6 +55,7 @@ abstract final class AppRouter {
               GoRoute(path: '/admin', pageBuilder: (_, _) => const NoTransitionPage(child: OverviewPage())),
               GoRoute(path: '/admin/reports', pageBuilder: (_, _) => const NoTransitionPage(child: AdminReportsPage())),
               GoRoute(path: '/admin/import', pageBuilder: (_, _) => const NoTransitionPage(child: ImportPage())),
+              GoRoute(path: '/admin/decisions', pageBuilder: (_, st) => NoTransitionPage(key:ValueKey(st.uri.toString()),child: DecisionPage(draftOnly:st.uri.queryParameters['mode']=='draft'))),
               GoRoute(
                 path: '/admin/rooms',
                 pageBuilder: (_, st) => NoTransitionPage(

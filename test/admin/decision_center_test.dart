@@ -5,6 +5,7 @@ import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/admin/presentation/widgets/decision_center.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'rule_engine_acceptance_test.dart' show room,fixture,person,resident;
 import 'stress_test.dart' show row,listOf;
 import 'qa_acceptance_test.dart' show snapshot;
@@ -106,6 +107,11 @@ void main(){
     expect(store.draft!.noPlace,isEmpty);expect(store.draft!.stays.length,1);
     expect(store.stays,isEmpty);expect(store.activationCodes,isEmpty);
     expect(store.applyDecisionOption(option,expectedVersion:v,reason:'QA'),isNotNull);
+    expect(store.canUndoDecision,isTrue);
+    expect(store.undoDecisionOption(),isNull);
+    expect(store.draft!.noPlace.length,1);expect(store.draft!.stays,isEmpty);
+    expect(store.stays,isEmpty);expect(store.canUndoDecision,isFalse);
+    expect(store.undoDecisionOption(),isNotNull);
   });
   group('Customer demo and external planning',(){
     late AdminStore store;
@@ -144,5 +150,41 @@ void main(){
     expect(find.text('ПЕРВЫЙ РИСК'),findsOneWidget);
     expect(find.textContaining('19.01.2027'),findsWidgets);
     expect(tester.takeException(),isNull);expect(snapshot(store.stays),before);
+  });
+
+  testWidgets('compact decision screen supports large text without overflow',(tester)async{
+    tester.view.physicalSize=const Size(375,812);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final store=AdminStore();addTearDown(store.dispose);
+    await tester.runAsync(store.load);expect(store.loadError,isNull);
+    final before=snapshot(store.stays);
+    await tester.pumpWidget(MaterialApp(home:MediaQuery(data:const MediaQueryData(size:Size(375,812),textScaler:TextScaler.linear(1.3)),child:Scaffold(body:DecisionCenter(store:store)))));
+    await tester.pumpAndSettle();
+    expect(find.text('Центр решений'),findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Что можно сделать'),300);
+    expect(tester.takeException(),isNull);
+    expect(snapshot(store.stays),before);
+  });
+  testWidgets('forecast requires explicit confirmation before preparing a draft',(tester)async{
+    tester.view.physicalSize=const Size(1600,1000);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    final store=AdminStore();addTearDown(store.dispose);
+    await tester.runAsync(store.load);expect(store.loadError,isNull);
+    final before=snapshot(store.stays);
+    final router=GoRouter(initialLocation:'/admin/decisions',routes:[
+      GoRoute(path:'/admin/decisions',builder:(_,state)=>Scaffold(body:DecisionCenter(store:store,draftOnly:state.uri.queryParameters['mode']=='draft',key:ValueKey(state.uri.toString())))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig:router));await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Подготовить черновик'),400);
+    await tester.tap(find.text('Подготовить черновик'));await tester.pumpAndSettle();
+    expect(find.text('Подготовить черновик?'),findsOneWidget);expect(store.draft,isNull);
+    await tester.tap(find.text('Отмена'));await tester.pumpAndSettle();
+    expect(store.draft,isNull);
+    await tester.tap(find.text('Подготовить черновик'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Подготовить'));await tester.pumpAndSettle();
+    expect(store.draft,isNotNull);expect(store.draft!.date,DateTime(2027,1,19));
+    expect(snapshot(store.stays),before);
+    expect(tester.takeException(),isNull);
   });
 }
