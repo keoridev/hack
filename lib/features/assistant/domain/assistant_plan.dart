@@ -19,14 +19,14 @@ class AssistantPlan {
     'required': fields,
     'properties': {
       'intent': {'type': 'string', 'enum': ['occupancy','forecast','draft','import','simulation','unknown']},
-      'count': {'type': ['integer','null']},
-      'date': {'type': ['string','null']},
-      'camp': {'type': ['string','null']},
-      'sex': {'type': ['string','null']},
-      'shift': {'type': ['string','null']},
-      'department': {'type': ['string','null']},
-      'position': {'type': ['string','null']},
-      'category': {'type': ['string','null']},
+      'count': {'anyOf': [{'type': 'integer'}, {'type': 'null'}]},
+      'date': {'anyOf': [{'type': 'string'}, {'type': 'null'}]},
+      'camp': {'anyOf': [{'type': 'string', 'enum': [kPioneer, kCamp2700]}, {'type': 'null'}]},
+      'sex': {'anyOf': [{'type': 'string', 'enum': ['М', 'Ж']}, {'type': 'null'}]},
+      'shift': {'anyOf': [{'type': 'string', 'enum': ['Дневная', 'Ночная']}, {'type': 'null'}]},
+      'department': {'anyOf': [{'type': 'string'}, {'type': 'null'}]},
+      'position': {'anyOf': [{'type': 'string'}, {'type': 'null'}]},
+      'category': {'anyOf': [{'type': 'string'}, {'type': 'null'}]},
     },
   };
 

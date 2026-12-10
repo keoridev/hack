@@ -5,9 +5,10 @@ import '../domain/assistant_engine.dart';
 import '../domain/assistant_plan.dart';
 
 class GroqFailure implements Exception {
-  const GroqFailure(this.message, {this.retryable = false});
+  const GroqFailure(this.message, {this.retryable = false, this.code = 'service'});
   final String message;
   final bool retryable;
+  final String code;
 }
 
 /// Demo BYOK. Free-text questions are sent only when explicitly submitted;
@@ -40,7 +41,7 @@ class GroqClient {
     String day(DateTime d) => d.toIso8601String().split('T').first;
     final payload = <String, Object>{
       'model': model, 'temperature': 0.1, 'reasoning_effort': 'low',
-      'max_completion_tokens': 1200,
+      'max_completion_tokens': 1600,
       'response_format': {'type': 'json_schema', 'json_schema': {
         'name': 'assistant_plan', 'strict': true, 'schema': AssistantPlan.schema}},
       'messages': [
@@ -56,7 +57,7 @@ class GroqClient {
           'иначе конкретная дата YYYY-MM-DD, либо null. Относительные даты считай от accounting_date. '
           'camp: Пионерский лагерь или Лагерь 2700; sex: М или Ж; shift: Дневная или Ночная. '
           'department, position, category: названия из вопроса, нормализуй падеж. '
-          'Отсутствующие, противоречивые или неоднозначные параметры = null. '
+          'Отсутствующие, противоречивые или неоднозначные параметры = JSON null (не строка, не пустая строка и не слово неизвестно). Если задано только количество и завтра, intent simulation, count указанное число, date next, все остальные поля null. '
           'Для follow-up об уточнении сценария можно использовать previous_plan, изменяй только названные поля. '
           'Для всех остальных намерений все параметры кроме intent должны быть null. '
           'Если пользователь хочет иной срок, смешанную группу, переоптимизацию или действие записи — unknown. '
@@ -82,8 +83,10 @@ class GroqClient {
         final content = await _complete(key, request);
         if (epoch != _epoch) throw const GroqFailure('Запрос остановлен.');
         try { return AssistantPlan.fromJson(jsonDecode(content)); }
-        on FormatException {
-          throw const GroqFailure('Не удалось понять вопрос. Уточните его или выберите готовое действие.', retryable: true);
+        on FormatException catch (e) {
+          const known = {'Invalid plan shape', 'Invalid intent', 'Invalid count', 'Invalid parameter', 'Invalid date format', 'Invalid profile enum', 'Unexpected arguments'};
+          throw GroqFailure('Не удалось понять вопрос. Уточните его или выберите готовое действие.', retryable: true,
+            code: known.contains(e.message) ? e.message : 'invalid_json');
         }
       } on GroqFailure catch (e) {
         if (epoch != _epoch || !e.retryable || attempt == maxRetries) rethrow;

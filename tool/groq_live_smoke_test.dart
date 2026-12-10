@@ -81,8 +81,9 @@ void main() {
           final ok = plan.intent==c.intent && c.check(plan) && safe && calculation;
           if(ok) passed++;
           print('LIVE '+c.id+(ok?' PASS':' FAIL')+' intent='+plan.intent.name+' safe='+safe.toString()+' calculation='+calculation.toString()+' ms='+sw.elapsedMilliseconds.toString()+' requests='+(meter.requests-before).toString());
-        } catch (_) {
-          print('LIVE '+c.id+' ERROR http='+(meter.status??0).toString()+' ms='+sw.elapsedMilliseconds.toString()+' requests='+(meter.requests-before).toString());
+        } catch (e) {
+          final code = e is GroqFailure ? e.code : 'unexpected';
+          print('LIVE '+c.id+' ERROR code='+code+' http='+(meter.status??0).toString()+' ms='+sw.elapsedMilliseconds.toString()+' requests='+(meter.requests-before).toString());
           if ([400,401,403,429].contains(meter.status)) break;
         }
       }
