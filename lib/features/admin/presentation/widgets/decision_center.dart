@@ -57,7 +57,7 @@ class _DecisionCenterState extends State<DecisionCenter>{
     if(loading)return;
     setState(()=>loading=true);
     try{
-      final files=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['xlsx'],allowMultiple:true);
+      final files=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['xlsx']);
       if(files.isEmpty)return;
       if(files.length>64)throw const FormatException('Не более 64 списков за один прогноз');
       final lists=<RotationList>[];
