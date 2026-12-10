@@ -232,6 +232,7 @@ class AdminStore extends ChangeNotifier {
   // ------------------------------------------------------------- import
 
   bool _demoImport = false;
+  bool get isDemoImport => _demoImport;
   void _invalidateDraft() {
     draft = null;
     _draftExtra = {};
@@ -256,9 +257,9 @@ class AdminStore extends ChangeNotifier {
   List<String> missingFields(RotationRow r) {
     final known = people[r.tab];
     return [
-      if (!(r.sex == 'М' || r.sex == 'Ж') && (known?.sex.isEmpty ?? true)) 'sex',
-      if (!(r.shift == 'Дневная' || r.shift == 'Ночная') && (known?.shift.isEmpty ?? true)) 'shift',
-      if (!(r.camp == kPioneer || r.camp == kCamp2700) && (known?.camp.isEmpty ?? true)) 'camp',
+      if (!const ['М','Ж'].contains(r.sex) && (r.sex.isNotEmpty || !const ['М','Ж'].contains(known?.sex))) 'sex',
+      if (!const ['Дневная','Ночная'].contains(r.shift) && (r.shift.isNotEmpty || !const ['Дневная','Ночная'].contains(known?.shift))) 'shift',
+      if (!const [kPioneer,kCamp2700].contains(r.camp) && (r.camp.isNotEmpty || !const [kPioneer,kCamp2700].contains(known?.camp))) 'camp',
     ];
   }
 
@@ -279,7 +280,7 @@ class AdminStore extends ChangeNotifier {
   List<ImportIssue> issuesOf(RotationRow r) => [
         for (final i in imported?.issues ?? const <ImportIssue>[])
           if (i.line == r.line &&
-              (i.sheet == r.sheet || (r.tab.isNotEmpty && (i.text.startsWith('${r.tab} ') || i.text.startsWith('${r.tab}:')))))
+              (r.sheet.isNotEmpty ? i.sheet == r.sheet : (r.tab.isNotEmpty && (i.text.startsWith('${r.tab} ') || i.text.startsWith('${r.tab}:')))))
             i,
       ];
 
@@ -327,6 +328,15 @@ class AdminStore extends ChangeNotifier {
           IssueCode.date);
     }
     if (!isOut) {
+      for(final (value,field,allowed) in [
+        (r.sex,'sex',const ['М','Ж']),
+        (r.shift,'shift',const ['Дневная','Ночная']),
+        (r.camp,'camp',const [kPioneer,kCamp2700]),
+      ]) {
+        if(value.isNotEmpty && !allowed.contains(value)) {
+          out.add(ImportIssue(IssueLevel.block,sheet,r.line,'$who: неверное значение ${fieldTitles[field]}',code:IssueCode.fields,field:field));
+        }
+      }
       for (final f in missingFields(r)) {
         add(IssueLevel.warn, '$who: «${fieldTitles[f]}» — пусто. Человек попадёт в «Без места» до уточнения', IssueCode.fields);
       }
@@ -343,13 +353,26 @@ class AdminStore extends ChangeNotifier {
   /// room is visible at once. Returns the blocking problem, if one is left.
   String? editRow(RotationRow original, RotationRow updated, {required bool isOut}) {
     final list = imported;
-    if (list == null) return null;
+    if (list == null || !(isOut ? list.departures : list.arrivals).contains(original) &&
+        !list.held.any((h) => identical(h.row,original) && h.isOut == isOut)) {
+      return 'Строка больше не относится к текущему файлу';
+    }
+    if (original.sheet != updated.sheet || original.line != updated.line) return 'Нельзя менять источник строки';
     final old = issuesOf(original);
+    bool fixed(ImportIssue i) => switch(i.field) {
+      'sex' => const ['М','Ж'].contains(updated.sex),
+      'shift' => const ['Дневная','Ночная'].contains(updated.shift),
+      'camp' => const [kPioneer,kCamp2700].contains(updated.camp),
+      'from' => updated.from != null,
+      'to' => updated.to != null,
+      _ => true,
+    };
+    final unresolved = old.where((i) => i.level == IssueLevel.block && !fixed(i)).toList();
     list.arrivals.remove(original);
     list.departures.remove(original);
     list.held = [for (final h in list.held) if (!identical(h.row, original)) h];
     list.issues = [for (final i in list.issues) if (!old.contains(i)) i];
-    final fresh = _checkRow(list, updated, isOut);
+    final fresh = [...unresolved, ..._checkRow(list, updated, isOut)];
     list.issues = [...list.issues, ...fresh];
     final block = fresh.where((i) => i.level == IssueLevel.block).firstOrNull;
     if (block != null) {
@@ -410,7 +433,7 @@ class AdminStore extends ChangeNotifier {
   /// no bed fixed for someone else. The corpus the rules suggest comes first.
   List<Bed> freeBedsFor(Person p) {
     final d = draft;
-    if (d == null) return const [];
+    if (d == null || [...d.returned,...d.placed].any((x)=>x.person.id==p.id && x.requiresReview)) return const [];
     final a=Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
     if (!a.validPerson(p) || a.partnerPresent(p)) return const [];
     final best=model.corpusFor(p);
@@ -476,6 +499,7 @@ class AdminStore extends ChangeNotifier {
   }
 
   void clearImport() {
+    _demoImport = false;
     imported = null;
     draft = null;
     manualBeds.clear();
@@ -517,6 +541,7 @@ class AdminStore extends ChangeNotifier {
   bool get canConfirmDraft {
     final d=draft;
     if(d==null || !d.date.isAfter(appliedUntil) || imported?.blocked!=false) return false;
+    if([...d.returned,...d.placed].any((p)=>p.requiresReview)) return false;
     if(d.returned.isNotEmpty || d.placed.isNotEmpty || d.departed.any((x)=>x.bedId!=null)) return true;
     final a=Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
     return d.noPlace.any((n)=>a.validPerson(n.person));

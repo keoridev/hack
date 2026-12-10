@@ -354,9 +354,9 @@ class Allocator {
   /// (a partner may have moved to another shift). Empty cells fall back to the directory.
   Person personFromRow(RotationRow r) {
     final known = people[r.tab];
-    final sex = _okSex(r.sex) ? r.sex : known?.sex ?? '';
-    final shift = _okShift(r.shift) ? r.shift : known?.shift ?? '';
-    final camp = _okCamp(r.camp) ? r.camp : known?.camp ?? '';
+    final sex = _okSex(r.sex) ? r.sex : (r.sex.isEmpty ? known?.sex ?? '' : '');
+    final shift = _okShift(r.shift) ? r.shift : (r.shift.isEmpty ? known?.shift ?? '' : '');
+    final camp = _okCamp(r.camp) ? r.camp : (r.camp.isEmpty ? known?.camp ?? '' : '');
     if (known != null && known.sex == sex && known.shift == shift && known.camp == camp) return known;
     return Person(
       id: r.tab,
@@ -406,12 +406,13 @@ class Allocator {
         // A repeated arrival does not create a second stay, extend dates, or
         // silently change an existing resident's attributes. Account for it.
         final resident = people[p.id] ?? p;
+        final conflict = resident.camp != p.camp || resident.shift != p.shift || resident.sex != p.sex;
         final why = [
           'Уже проживает на кровати $existingBed: размещение и даты не изменены',
-          if (resident.camp != p.camp || resident.shift != p.shift || resident.sex != p.sex)
+          if (conflict)
             'Данные ОК отличаются от текущего проживания: требуется решение коменданта',
         ];
-        final placement = Placement(person: resident, bedId: existingBed, why: why);
+        final placement = Placement(person: resident, bedId: existingBed, why: why, requiresReview: conflict);
         final bed = m.bedById[existingBed]!;
         (bed.isFixedFor(p.id) ? returned : placed).add(placement);
         continue;
@@ -429,6 +430,7 @@ class Allocator {
         noPlace.add(NoPlace(
           person: p,
           corpus: '—',
+          requiresClarification: true,
           reason: 'В списке ОК не указано: $what. Без этого нельзя выбрать лагерь, этаж и комнату',
           why: const ['Правило 6: наугад не селим'],
           options: const ['Уточнить данные в отделе кадров и загрузить список заново'],
@@ -439,7 +441,7 @@ class Allocator {
       final own = m.pinnedBed[p.id];
       if (partnerPresent(p)) {
         noPlace.add(NoPlace(person:p, corpus:m.corpusFor(p),
-          reason:'Сменщик уже проживает: одновременная вахта требует уточнения в ОК',
+          requiresClarification:true, reason:'Сменщик уже проживает: одновременная вахта требует уточнения в ОК',
           why:const ['Правило 3: совместно закреплённая кровать'],options:const ['Уточнить даты вахты']));
         continue;
       }
@@ -478,7 +480,7 @@ class Allocator {
     });
     for (final (row, p, note) in rest) {
       if (partnerPresent(p)) {
-        noPlace.add(NoPlace(person:p,corpus:m.corpusFor(p),reason:'Сменщик уже проживает: уточните даты в ОК',
+        noPlace.add(NoPlace(person:p,corpus:m.corpusFor(p),requiresClarification:true, reason:'Сменщик уже проживает: уточните даты в ОК',
             why:const ['Правило 3'],options:const ['Уточнить даты вахты']));
         continue;
       }
@@ -542,19 +544,22 @@ class Allocator {
     }
 
     final zone = m.zone(p.camp, corpus).where((r) => r.female == p.female).toList();
-    var total = 0, busy = 0, repairBeds = 0, otherShiftBeds = 0;
+    var total = 0, busy = 0, repairBeds = 0, otherShiftBeds = 0, reservedBeds = 0;
     final repairRooms = <String>[], otherShiftRooms = <String>[];
     for (final r in zone) {
       final n = bedsIn(r.id);
       final b = busyIn(r.id);
       total += n;
       busy += b;
+      final eligible = eligibleBeds(r,p).length;
       if (r.repair) {
-        repairBeds += n - b;
-        repairRooms.add(r.id);
-      } else if (b < n) {
-        otherShiftBeds += n - b; // free but rejected: only rule 2 is left
-        otherShiftRooms.add(r.id);
+        if (eligible > 0) { repairBeds += eligible; repairRooms.add(r.id); }
+      } else {
+        reservedBeds += n - b - eligible;
+        if (eligible > 0 && !admissible(r,p) && _zoneAllowed(r,p)) {
+          otherShiftBeds += eligible;
+          otherShiftRooms.add(r.id);
+        }
       }
     }
     final where = p.female
@@ -570,6 +575,8 @@ class Allocator {
     } else if (repairBeds > 0) {
       reason = 'Все подходящие комнаты $where заполнены или закрыты на ремонт: занято $busy/$total, '
           'на ремонте $repairBeds ${_beds(repairBeds)} (${repairRooms.join(', ')})';
+    } else if (reservedBeds > 0) {
+      reason = 'Нет доступных мест $where: свободно $reservedBeds ${_beds(reservedBeds)}, но они закреплены за другими сменщиками';
     } else if (p.female) {
       reason = 'Нет свободных мест на женском этаже (П3, 2 этаж) — занято $busy/$total мест';
     } else {
@@ -584,7 +591,8 @@ class Allocator {
     final other = <String, int>{};
     for (final r in m.roomsByCamp[p.camp] ?? const <Room>[]) {
       if (r.corpus == corpus || r.corpus == 'П4' || busyIn(r.id) >= bedsIn(r.id) || whyNot(r, p) != null) continue;
-      other[r.corpus] = (other[r.corpus] ?? 0) + bedsIn(r.id) - busyIn(r.id);
+      final count = eligibleBeds(r,p).length;
+      if (count > 0) other[r.corpus] = (other[r.corpus] ?? 0) + count;
     }
     for (final e in other.entries.take(2)) {
       options.add('Исключение: ${e.key}, свободно ${e.value} (с причиной в журнале)');
@@ -600,7 +608,7 @@ class Allocator {
         if (s != null && s.to.isAfter(date) && (soon == null || s.to.isBefore(soon))) soon = s.to;
       }
     }
-    if (soon != null) options.add('Сдвинуть заезд на ${_d(soon)}: освобождается кровать');
+    if (soon != null) options.add('Уточнить плановый выезд на ${_d(soon)} в ОК');
     return NoPlace(person: p, corpus: corpus, reason: reason, why: why, options: options);
   }
 

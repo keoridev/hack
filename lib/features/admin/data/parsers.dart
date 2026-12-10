@@ -238,7 +238,7 @@ RotationList parseRotationXlsx(
           invalidDate = true;
           issues.add(ImportIssue(IssueLevel.block, sheetName, line,
               '$tab: «${fieldTitles[field]}» — недопустимая дата «$raw»',
-              code: IssueCode.date));
+              code: IssueCode.date, field: field));
         }
       }
       if (invalidDate) { held.add(HeldRow(row, isOut: isOut)); continue; }
@@ -267,7 +267,7 @@ RotationList parseRotationXlsx(
           if (known != null && raw.isNotEmpty) {
             invalidKnownField = true;
             issues.add(ImportIssue(IssueLevel.block, sheetName, line,
-                '$tab ${row.name}: «${fieldTitles[f]}» — $what. Уточните в ОК', code: IssueCode.fields));
+                '$tab ${row.name}: «${fieldTitles[f]}» — $what. Уточните в ОК', code: IssueCode.fields, field: f));
             continue;
           }
           issues.add(
@@ -413,8 +413,9 @@ String _shift(String v) {
 
 String _camp(String v) {
   final s = v.trim().toLowerCase();
-  if (s.contains('2700') || s == 'рудник') return kCamp2700;
-  if (s.contains('пионер') || s.contains('1800')) return kPioneer;
+  if (const ['2700', 'лагерь 2700', 'лагерь 2700 (2700 м)', 'рудник', '2700 м'].contains(s)) return kCamp2700;
+  if (const ['1800', 'лагерь 1800', '1800 м', 'пионерский', 'пионер', 'пионерский лагерь',
+    'лагерь пионерский', 'пионерский лагерь (1800 м)', 'пионерский (1800 м)'].contains(s)) return kPioneer;
   return '';
 }
 

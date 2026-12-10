@@ -805,13 +805,13 @@ class _Quality extends StatelessWidget {
     final blocks = list.issues.where((i) => i.level == IssueLevel.block).toList();
     final warns = list.issues.where((i) => i.level == IssueLevel.warn).toList();
     final skipped = s.skippedBefore(list.date);
-    final totalRows = list.arrivals.length + list.departures.length;
+    final totalRows = list.arrivals.length + list.departures.length + list.held.length;
     final badLines = {for (final i in list.issues) '${i.sheet}:${i.line}'}.length;
     final okRows = (totalRows - badLines).clamp(0, totalRows);
     final found = list.columns.values.toSet().length;
     final need = fieldTitles.length;
     final ok = blocks.isEmpty;
-    final shortage = s.forecast
+    final shortage = (s.isDemoImport ? s.forecast : const <ForecastRow>[])
             .where((f) => f.result.date == list.date)
             .firstOrNull
             ?.result
@@ -832,7 +832,7 @@ class _Quality extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                ok ? 'Файл прочитан, ошибок нет' : 'В файле ${blocks.length} ошибок: расселение закрыто',
+                ok ? (warns.isEmpty ? 'Файл прочитан, ошибок нет' : 'Файл прочитан: ${warns.length} замечаний требуют внимания') : 'В файле ${blocks.length} ошибок: расселение закрыто',
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500, color: ok ? AA.norma : AA.avariya),
               ),
               const SizedBox(height: 6),
@@ -877,7 +877,7 @@ class _Quality extends StatelessWidget {
       const SizedBox(height: 20),
       if (draft == null) _Incomplete(list: list),
       _Checks(list: list, found: found, need: need, okRows: okRows, totalRows: totalRows),
-      if (draft == null && shortage.isNotEmpty) ...[
+      if (draft == null && ok && shortage.isNotEmpty) ...[
         const SizedBox(height: 20),
         Callout(
           color: AA.avariya,
@@ -1456,6 +1456,9 @@ class _DraftSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final none = draft.noPlace.length;
+    final clarify = draft.noPlace.where((n)=>n.requiresClarification).length;
+    final conflicts = [...draft.returned,...draft.placed].where((p)=>p.requiresReview).length;
+    final actualDepartures = draft.departed.where((d)=>d.bedId!=null).length;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       KpiRow(children: [
         Kpi(label: 'На свою кровать', value: '${draft.returned.length}', note: 'вернулись на прежнее место'),
@@ -1464,11 +1467,14 @@ class _DraftSummary extends StatelessWidget {
           label: 'Без места',
           value: '$none',
           color: none > 0 ? AA.avariya : AA.norma,
-          note: none > 0 ? 'нужно ваше решение' : 'места хватило всем',
+          note: none > 0 ? 'дефицит ${none-clarify} · уточнить $clarify' : 'места хватило всем',
         ),
-        Kpi(label: 'Освобождают', value: '${draft.departed.length}', note: 'уезжают с этой вахты'),
+        Kpi(label: 'Освобождают', value: '$actualDepartures', note: '${draft.departed.length-actualDepartures} не числились в лагере'),
       ]),
       const SizedBox(height: 16),
+      if (conflicts > 0) Callout(color: AA.avariya,
+        title: 'Требуется уточнение: $conflicts уже проживающих',
+        text: 'Данные ОК отличаются от текущего проживания. Подтверждение недоступно до исправления строки или согласования с ОК.'),
       Callout(
         color: none > 0 ? AA.orange : AA.norma,
         icon: none > 0 ? Icons.report_problem_outlined : Icons.check_circle_outline,
@@ -1742,7 +1748,7 @@ class _PlacementTileState extends State<_PlacementTile> {
       leading: Text(p.bedId, style: AA.number(20)),
       title: p.person.name,
       sub: '${p.person.id} · ${p.person.dept} · ${p.person.shift.toLowerCase()} смена${p.person.isNew ? ' · новый' : ''}',
-      tag: p.why.first.startsWith('Исключение')
+      tag: p.requiresReview ? const Tag('Уточнить данные', color: AA.avariya) : p.why.first.startsWith('Исключение')
           ? const Tag('Исключение', color: AA.orange)
           : p.person.isNew
               ? const Tag('Новый', color: AA.darkGray)
@@ -1766,7 +1772,7 @@ class _NoPlaceTile extends StatelessWidget {
       leading: const Text('—', style: TextStyle(fontSize: 20, color: AA.avariya)),
       title: n.person.name,
       sub: '${n.person.id} · ${n.person.dept} · ${n.person.shift.toLowerCase()} смена · нужен ${n.corpus}',
-      tag: const Tag('Без места', color: AA.avariya, filled: true),
+      tag: Tag(n.requiresClarification ? 'Уточнить данные' : 'Без места', color: AA.avariya, filled: true),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(n.reason, style: const TextStyle(fontSize: 18, height: 1.4, color: AA.black)),
         const SizedBox(height: 12),

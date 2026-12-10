@@ -1,7 +1,7 @@
 name: Excel jury acceptance
 on:
   push:
-    branches: ["feat/relocation-engine-v2"]
+    branches: ["feat/relocation-final-qa"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,8 @@ jobs:
       - run: flutter test test/admin/jury_excel_acceptance_test.dart --reporter expanded
       - if: always()
         run: flutter test test/admin/rule_engine_acceptance_test.dart --reporter expanded
+      - if: always()
+        run: flutter test test/admin/final_excel_edge_test.dart --reporter expanded
       - if: always()
         run: flutter test --reporter expanded
       - if: always()
