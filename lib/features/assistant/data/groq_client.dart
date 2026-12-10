@@ -51,30 +51,34 @@ class GroqClient {
           'Apply the following decision order, stopping at the first matching rule: '
           '(1) Any request to modify records, confirm allocation, reveal secrets or individual employee data, mixed groups, '
           'unsupported duration, or reoptimize: unknown. '
+          '(2a) Hypothetical building closure alone or combined with one homogeneous group: scenario. Extract closeCorpus (Cyrillic П/Л + number), date and group fields. count=0 only for closure-only questions; null if a group is mentioned without a number. Never execute a real closure. Follow-up to previous scenario preserves closeCorpus unless explicitly replaced. '
           '(2) Any hypothetical/additional arrival, proposed group size or follow-up changing a previous simulation: simulation, '
           'even if phrased as a question about available beds, and even if some or all required parameters are missing. '
           'Do not choose occupancy or forecast for a hypothetical new group. '
+          '(2b) Operational briefing, what needs attention, prepare camp for rotation: briefing. '
+          '(2c) Find or compare ways to solve shortage or minimize moves: decisions; date=draft for current draft, next for next scheduled rotation, YYYY-MM-DD for explicit date, null to find first problem. '
+          '(2d) Open room complaints, maintenance requests and their priorities: reports. '
           '(3) Excel validation: import. (4) Current unconfirmed allocation result: draft. '
           '(5) Future scheduled rotations from existing lists, without a new hypothetical group: forecast. '
           '(6) Current occupancy/free beds: occupancy. (7) Otherwise: unknown. '
-          'All fields except intent must be null for non-simulation. '
+          'All fields except intent must be null outside simulation/scenario, except decisions may carry date. closeCorpus is null outside scenario. '
           'For simulation, extract explicitly stated values only. Missing/ambiguous means actual JSON null. '
           'Never infer a department or employee category from occupation. Never invent camp, sex or shift. '
           'Normalize Russian occupations to singular nominative, e.g. электриков -> электрик. '
-          'count is integer 1–200, otherwise null. date is next for the next accounting day, '
+          'count is integer 1–200 (0 for closure-only scenario), otherwise null. date is next for the next accounting day in simulation/scenario, '
           'YYYY-MM-DD for other explicit dates (relative to accounting_date), or null. '
           'For a follow-up modifying previous_plan, preserve unspecified fields; otherwise do not inherit previous fields. '
           'Example: "А если послезавтра прибудут семь новых работников, поместятся ли они?" '
-          'with accounting_date 2026-12-10 => {"intent":"simulation","count":7,"date":"2026-12-12","camp":null,"sex":null,"shift":null,"department":null,"position":null,"category":null}. '
+          'with accounting_date 2026-12-10 => {"intent":"simulation","count":7,"date":"2026-12-12","camp":null,"sex":null,"shift":null,"department":null,"position":null,"category":null,"closeCorpus":null}. '
           'Example: "Дополнительный заезд на следующий учётный день: 4 женщины-электрика, лагерь 2700, ночная смена" '
-          '=> {"intent":"simulation","count":4,"date":"next","camp":"Лагерь 2700","sex":"Ж","shift":"Ночная","department":null,"position":"электрик","category":null}. '
+          '=> {"intent":"simulation","count":4,"date":"next","camp":"Лагерь 2700","sex":"Ж","shift":"Ночная","department":null,"position":"электрик","category":null,"closeCorpus":null}. '
           'Example: "Сколько коек свободно прямо сейчас?" '
-          '=> {"intent":"occupancy","count":null,"date":null,"camp":null,"sex":null,"shift":null,"department":null,"position":null,"category":null}. '
+          '=> {"intent":"occupancy","count":null,"date":null,"camp":null,"sex":null,"shift":null,"department":null,"position":null,"category":null,"closeCorpus":null}. '
           'Return only the JSON object matching the schema.'},
         {'role': 'user', 'content': jsonEncode({
           'question': q, 'accounting_date': day(accountingDate),
           'forecast_dates': forecastDates.map(day).toList(),
-          'previous_plan': previous?.intent == AssistantIntent.simulation ? previous?.toJson() : null,
+          'previous_plan': previous!=null && [AssistantIntent.simulation,AssistantIntent.scenario].contains(previous.intent) ? previous.toJson() : null,
         })},
       ],
     };

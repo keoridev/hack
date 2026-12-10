@@ -7,6 +7,7 @@ import 'package:app_base/features/assistant/data/groq_client.dart';
 import 'package:app_base/features/assistant/data/groq_key_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:app_base/features/reports/state/reports_store.dart';
 
 class _Turn {
   _Turn(this.question, this.report, this.revision);
@@ -43,6 +44,7 @@ class _AssistantPageState extends State<AssistantPage> {
   }
 
   String? _profile;
+  String? _closeCorpus;
   DateTime? _date;
   bool _busy = false;
   int _generation = 0;
@@ -79,11 +81,13 @@ class _AssistantPageState extends State<AssistantPage> {
     String value, {
     AssistantIntent? directIntent,
     int? scenarioCount,
+    String? closeCorpus,
   }) async {
     final q = value.trim();
     if (_busy || q.isEmpty || q.length > 500) return;
     final store = context.admin;
-    final engine = AssistantEngine(store);
+    final reports = context.getInheritedWidgetOfExactType<ReportsScope>()?.notifier;
+    final engine = AssistantEngine(store,reports:reports);
     final key = _key;
     final generation = ++_generation;
     final initialRevision = store.version;
@@ -102,7 +106,7 @@ class _AssistantPageState extends State<AssistantPage> {
         final profile = engine.profiles
             .where((p) => AssistantEngine.profileLabel(p) == _profile)
             .firstOrNull;
-        report = profile == null
+        report = closeCorpus!=null ? engine.compound(corpus:closeCorpus,count:scenarioCount,profile:profile,afterForecast:_date) : profile == null
             ? engine.report(AssistantIntent.simulation)
             : engine.simulate(
                 count: scenarioCount,
@@ -137,9 +141,7 @@ class _AssistantPageState extends State<AssistantPage> {
             {},
           );
         } else {
-          _previousPlan = plan.intent == AssistantIntent.simulation
-              ? plan
-              : null;
+          _previousPlan = [AssistantIntent.simulation,AssistantIntent.scenario].contains(plan.intent) ? plan : null;
           report = executeAssistantPlan(engine, plan);
         }
       }
@@ -163,7 +165,7 @@ class _AssistantPageState extends State<AssistantPage> {
     }
     if (!mounted || generation != _generation) return;
     final turn = _Turn(q, report, store.version)..retryQuestion = failedPlan;
-    final cloud = key != null && report.facts.isNotEmpty;
+    final cloud = key != null && report.facts.isNotEmpty && ![AssistantIntent.briefing,AssistantIntent.decisions,AssistantIntent.scenario,AssistantIntent.reports].contains(report.intent);
     setState(() {
       _planning = false;
       _pendingQuestion = null;
@@ -222,6 +224,7 @@ class _AssistantPageState extends State<AssistantPage> {
     ).profiles.map(AssistantEngine.profileLabel).toList();
     final dates = store.forecast.map((f) => f.result.date).toSet().toList()
       ..sort();
+    final corpora = store.loading || store.loadError!=null ? <String>[] : (store.model.rooms.map((r)=>r.corpus).toSet().toList()..sort());
     return LayoutBuilder(
       builder: (context, constraints) {
         final inset = constraints.maxWidth >= 800 ? 32.0 : 12.0;
@@ -253,7 +256,7 @@ class _AssistantPageState extends State<AssistantPage> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Проверяйте загрузку лагерей, риски пересменок и варианты заезда.',
+                          'Подготовьте план работы, сравните решения и проверьте сценарии без изменения расселения.',
                           style: TextStyle(fontSize: 16, height: 1.45),
                         ),
                         const SizedBox(height: 12),
@@ -304,6 +307,9 @@ class _AssistantPageState extends State<AssistantPage> {
                           runSpacing: 8,
                           children: [
                             for (final entry in const {
+                              'Что требует внимания?': AssistantIntent.briefing,
+                              'Подобрать решение': AssistantIntent.decisions,
+                              'Разобрать заявки': AssistantIntent.reports,
                               'Сколько свободных мест?':
                                   AssistantIntent.occupancy,
                               'Прогноз пересменок': AssistantIntent.forecast,
@@ -328,14 +334,21 @@ class _AssistantPageState extends State<AssistantPage> {
                         _surface(
                           ExpansionTile(
                             title: const Text(
-                              'Что, если: дополнительный заезд',
+                              'Что, если: заезд и закрытие корпуса',
                             ),
                             subtitle: const Text(
-                              'Проверка группы без сохранения',
+                              'Сравнение сценариев без сохранения',
                             ),
                             leading: const Icon(Icons.rule_outlined),
                             childrenPadding: const EdgeInsets.all(16),
                             children: [
+                              DropdownButtonFormField<String>(
+                                initialValue: corpora.contains(_closeCorpus)?_closeCorpus:'none',
+                                decoration: const InputDecoration(labelText:'Закрытие корпуса (необязательно)'),
+                                items:[const DropdownMenuItem(value:'none',child:Text('Без закрытия')),for(final c in corpora)DropdownMenuItem(value:c,child:Text(c))],
+                                onChanged:_busy?null:(v)=>setState(()=>_closeCorpus=v=='none'?null:v),
+                              ),
+                              const SizedBox(height:12),
                               DropdownButtonFormField<String>(
                                 initialValue: profiles.contains(_profile)
                                     ? _profile
@@ -394,8 +407,8 @@ class _AssistantPageState extends State<AssistantPage> {
                                 keyboardType: TextInputType.number,
                                 maxLength: 3,
                                 decoration: const InputDecoration(
-                                  labelText: 'Количество (1–200)',
-                                  helperText: 'Одинаковый профиль, 15 дней',
+                                  labelText: 'Количество (0–200)',
+                                  helperText: '0 — только закрытие корпуса; иначе группа на 15 дней',
                                 ),
                               ),
                               FilledButton.icon(
@@ -406,23 +419,25 @@ class _AssistantPageState extends State<AssistantPage> {
                                           _count.text.trim(),
                                         );
                                         if (n == null ||
-                                            n < 1 ||
+                                            n < (_closeCorpus==null?1:0) ||
                                             n > 200 ||
-                                            !profiles.contains(_profile)) {
+                                            (n>0&&!profiles.contains(_profile)) ||
+                                            (_closeCorpus!=null&&!corpora.contains(_closeCorpus))) {
                                           ScaffoldMessenger.of(
                                             context,
                                           ).showSnackBar(
                                             const SnackBar(
                                               content: Text(
-                                                'Выберите профиль и количество от 1 до 200.',
+                                                'Выберите профиль и количество 1–200 или 0 при закрытии корпуса.',
                                               ),
                                             ),
                                           );
                                           return;
                                         }
                                         _send(
-                                          'Смоделируй заезд $n сотрудников',
+                                          _closeCorpus==null?'Смоделируй заезд $n сотрудников':'Закрытие $_closeCorpus и заезд $n сотрудников',
                                           scenarioCount: n,
+                                          closeCorpus: _closeCorpus,
                                         );
                                       },
                                 icon: const Icon(Icons.calculate_outlined),
@@ -522,7 +537,7 @@ class _AssistantPageState extends State<AssistantPage> {
                           onSubmitted: (v) => _send(v),
                           decoration: InputDecoration(
                             labelText: 'Вопрос о лагере',
-                            hintText: 'Когда ожидается нехватка мест?',
+                            hintText: 'Подготовь лагерь к следующей пересменке',
                             suffixIcon: IconButton(
                               tooltip: 'Отправить',
                               onPressed: _busy || _keyLoading
@@ -670,9 +685,13 @@ class _TurnCard extends StatelessWidget {
                       minimumSize: const Size(48, 48),
                     ),
                   ),
+                if ([AssistantIntent.briefing,AssistantIntent.reports].contains(r.intent)) ...[
+                  TextButton.icon(onPressed:()=>context.go('/admin/reports'),icon:const Icon(Icons.build_outlined),label:const Text('Открыть заявки')),
+                  if(r.intent==AssistantIntent.briefing)TextButton.icon(onPressed:()=>context.go('/admin/access'),icon:const Icon(Icons.person_outline),label:const Text('Проверить доступ')),
+                ],
                 if (r.intent == AssistantIntent.draft ||
                     r.intent == AssistantIntent.forecast ||
-                    r.intent == AssistantIntent.simulation)
+                    r.intent == AssistantIntent.simulation || r.intent==AssistantIntent.scenario || r.intent==AssistantIntent.briefing || r.intent==AssistantIntent.decisions)
                   TextButton.icon(
                     onPressed: () => context.go('/admin/decisions'),
                     icon: const Icon(Icons.insights_outlined),

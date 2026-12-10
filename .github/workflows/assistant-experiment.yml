@@ -1,7 +1,7 @@
 name: Assistant experiment acceptance
 on:
   push:
-    branches: ["experiment/altyn-assistant-groq", "integration/altyn-assistant"]
+    branches: ["experiment/altyn-assistant-groq", "integration/altyn-assistant", "feat/operations-copilot"]
   workflow_dispatch:
 permissions:
   contents: read
