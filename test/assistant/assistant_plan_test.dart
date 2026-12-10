@@ -55,6 +55,41 @@ void main() {
       throwsA(isA<GroqFailure>()));
   });
 
+
+  test('invalid JSON retries three times then succeeds on fourth', () async {
+    var calls = 0;
+    final c = GroqClient(retryDelay: Duration.zero, clientFactory: () => MockClient((_) async {
+      calls++;
+      final content = calls < 4 ? 'broken' : jsonEncode(jsonPlan(AssistantIntent.forecast));
+      return http.Response(jsonEncode({'choices':[{'message':{'content':content}}]}),200);
+    }));
+    expect((await c.planQuestion('Прогноз', 'key', accountingDate: DateTime(2026), forecastDates: [])).intent, AssistantIntent.forecast);
+    expect(calls,4);
+  });
+  test('retry cap and permanent errors', () async {
+    for (final status in [400,401,403,429,500]) {
+      var calls = 0;
+      final c = GroqClient(retryDelay: Duration.zero, clientFactory: () => MockClient((_) async {
+        calls++;
+        return http.Response('{}',status);
+      }));
+      await expectLater(c.planQuestion('Прогноз', 'key', accountingDate: DateTime(2026), forecastDates: []), throwsA(isA<GroqFailure>()));
+      expect(calls,status == 500 ? 4 : 1);
+    }
+  });
+  test('cancel prevents retry and ignores late plan', () async {
+    var calls = 0;
+    final c = GroqClient(retryDelay: Duration.zero, clientFactory: () => MockClient((_) async {
+      calls++;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      return http.Response('broken',200);
+    }));
+    final pending = c.planQuestion('Прогноз', 'key', accountingDate: DateTime(2026), forecastDates: []);
+    c.cancelAll();
+    await expectLater(pending, throwsA(isA<GroqFailure>()));
+    expect(calls,1);
+  });
+
   test('simulation requires explicit date and unique local profile', () {
     final p = Person(id:'private-id',name:'private-name',sex:'М',dept:'Транспорт',
       position:'Водитель',category:'Рабочий',camp:kPioneer,shift:'Дневная');

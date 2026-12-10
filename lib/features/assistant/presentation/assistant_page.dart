@@ -15,6 +15,7 @@ class _Turn {
   final int revision;
   String? commentary;
   String? error;
+  bool retryQuestion = false;
 }
 
 class AssistantPage extends StatefulWidget {
@@ -32,6 +33,7 @@ class _AssistantPageState extends State<AssistantPage> {
   String? _key;
   AssistantPlan? _previousPlan;
   bool _planning = false;
+  String? _pendingQuestion;
   bool _keyLoading = true;
 
   @override
@@ -47,6 +49,7 @@ class _AssistantPageState extends State<AssistantPage> {
   @override
   void dispose() {
     _generation++;
+    _groq.cancelAll();
     _key = null;
     _question.dispose();
     _count.dispose();
@@ -78,11 +81,14 @@ class _AssistantPageState extends State<AssistantPage> {
     final key = _key;
     final generation = ++_generation;
     final initialRevision = store.version;
+    var failedPlan = false;
     setState(() {
       _question.clear();
       _busy = true;
       _planning = directIntent == null && scenarioCount == null && key != null;
+      _pendingQuestion = _planning ? q : null;
     });
+    if (_planning) _bottom();
     AssistantReport report;
     try {
       if (scenarioCount != null) {
@@ -111,6 +117,7 @@ class _AssistantPageState extends State<AssistantPage> {
       }
     } on GroqFailure catch (e) {
       if (!mounted || generation != _generation) return;
+      failedPlan = _planning;
       report = AssistantReport(AssistantIntent.unknown, 'Запрос не распознан',
         e.message + ' Готовые действия доступны без ИИ.', {});
     } catch (_) {
@@ -119,10 +126,11 @@ class _AssistantPageState extends State<AssistantPage> {
         'Проверьте исходные данные. Данные лагеря не изменены.', {});
     }
     if (!mounted || generation != _generation) return;
-    final turn = _Turn(q, report, store.version);
+    final turn = _Turn(q, report, store.version)..retryQuestion = failedPlan;
     final cloud = key != null && report.facts.isNotEmpty;
     setState(() {
       _planning = false;
+      _pendingQuestion = null;
       _turns.add(turn);
       if (_turns.length > 30) _turns.removeAt(0);
       _busy = cloud;
@@ -144,8 +152,22 @@ class _AssistantPageState extends State<AssistantPage> {
     }
   }
 
+  void _stop() {
+    final pending = _pendingQuestion;
+    _generation++;
+    _groq.cancelAll();
+    setState(() {
+      _busy = false;
+      _planning = false;
+      _pendingQuestion = null;
+      if (pending != null) _question.text = pending;
+    });
+  }
+
   void _clear() => setState(() {
     _generation++;
+    _groq.cancelAll();
+    _pendingQuestion = null;
     _busy = false;
     _planning = false;
     _previousPlan = null;
@@ -164,28 +186,14 @@ class _AssistantPageState extends State<AssistantPage> {
         constraints: const BoxConstraints(maxWidth: 1040),
         child: Column(children: [
           Expanded(child: ListView(controller: _scroll, padding: EdgeInsets.fromLTRB(inset, 24, inset, 16), children: [
-            Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('Помощник', style: Theme.of(context).textTheme.headlineMedium),
-              const Text('Эксперимент · только чтение', style: TextStyle(color: AA.gray)),
-            ]),
-            const SizedBox(height: 8),
-            const Text('Проверяйте загрузку лагерей, риски пересменок и варианты заезда. GPT-OSS 120B понимает вопросы, числа рассчитывает движок.',
-              style: TextStyle(fontSize: 16, height: 1.45)),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              OutlinedButton.icon(
+            Row(children: [
+              Expanded(child: Text('Помощник', style: Theme.of(context).textTheme.headlineMedium)),
+              IconButton(
+                tooltip: _key == null ? 'Перечитать файл ключа' : 'Отключить ИИ',
                 onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() { _key = null; _previousPlan = null; })),
-                icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_done_outlined),
-                label: Text(_keyLoading ? 'Читаем конфигурацию…' : _key == null ? 'Локально · перечитать ключ' : 'Ключ Groq загружен · отключить'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48))),
-              TextButton.icon(onPressed: _clear, icon: const Icon(Icons.delete_outline),
-                label: const Text('Очистить чат'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+                icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_outlined)),
+              IconButton(tooltip: 'Очистить чат', onPressed: _clear, icon: const Icon(Icons.delete_outline)),
             ]),
-            const SizedBox(height: 8),
-            Text(_key == null
-                ? 'Groq необязателен. Файл groq_key.txt — в рабочей папке или рядом с приложением (десктоп).'
-                : 'Свободный вопрос отправляется в Groq для понимания. Не вводите имена, ПИН-коды и табельные номера. База сотрудников не отправляется.',
-              style: const TextStyle(color: AA.gray, fontSize: 13)),
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final entry in const {
@@ -229,24 +237,32 @@ class _AssistantPageState extends State<AssistantPage> {
               ])),
             const SizedBox(height: 20),
             if (_turns.isEmpty) _surface(const Padding(padding: EdgeInsets.all(20),
-              child: Text('Выберите готовый вопрос или напишите свой. Не вводите ФИО, табельные номера или ПИН-коды.',
+              child: Text('Чем могу помочь?',
                 style: TextStyle(fontSize: 16, height: 1.5)))),
             for (final turn in _turns) ...[
-              _TurnCard(turn: turn, stale: turn.revision != store.version),
+              _TurnCard(turn: turn, stale: turn.revision != store.version,
+                retry: turn.retryQuestion && !_busy && _key != null ? () => _send(turn.question) : null),
               const SizedBox(height: 16),
             ],
+            if (_pendingQuestion != null) Align(alignment: Alignment.centerRight,
+              child: Container(padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AA.yellowSoft, borderRadius: BorderRadius.circular(AA.rInput)),
+                child: Text(_pendingQuestion!))),
             if (_busy) Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.all(8),
               child: Row(children: [const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 12), Expanded(child: Text(_planning ? 'Groq понимает вопрос…' : 'Groq готовит пояснение…'))]))),
+                const SizedBox(width: 12), Expanded(child: Text(_planning ? 'Обрабатываю вопрос…' : 'Готовлю ответ…'))]))),
           ])),
           const Divider(height: 1, color: AA.gray200),
           Padding(padding: EdgeInsets.fromLTRB(inset, 12, inset, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_busy) Align(alignment: Alignment.centerRight, child: TextButton.icon(
+              onPressed: _stop, icon: const Icon(Icons.stop_circle_outlined),
+              label: const Text('Остановить'), style: TextButton.styleFrom(minimumSize: const Size(48, 48)))),
             TextField(controller: _question, enabled: !_busy && !_keyLoading, maxLength: 500, textInputAction: TextInputAction.send,
               onSubmitted: (v) => _send(v),
               decoration: InputDecoration(labelText: 'Вопрос о лагере', hintText: 'Когда ожидается нехватка мест?',
-                suffixIcon: IconButton(tooltip: _key != null ? 'Отправить вопрос в Groq' : 'Отправить локально', onPressed: _busy || _keyLoading ? null : () => _send(_question.text),
+                suffixIcon: IconButton(tooltip: 'Отправить', onPressed: _busy || _keyLoading ? null : () => _send(_question.text),
                   icon: const Icon(Icons.arrow_upward)))),
-            Text(_key != null ? 'Только чтение · текст вопроса передаётся в Groq' : 'Локальный режим · используйте готовые действия', style: const TextStyle(color: AA.gray, fontSize: 13)),
+            Text(_key != null ? 'Не вводите личные данные: вопрос отправляется во внешний ИИ.' : 'Без ИИ доступны готовые действия.', style: const TextStyle(color: AA.gray, fontSize: 12)),
           ])),
         ]),
       )));
@@ -258,9 +274,10 @@ Widget _surface(Widget child) => DecoratedBox(
   decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(AA.rCard)), child: child);
 
 class _TurnCard extends StatelessWidget {
-  const _TurnCard({required this.turn, required this.stale});
+  const _TurnCard({required this.turn, required this.stale, this.retry});
   final _Turn turn;
   final bool stale;
+  final VoidCallback? retry;
   @override
   Widget build(BuildContext context) {
     final r = turn.report;
@@ -270,8 +287,6 @@ class _TurnCard extends StatelessWidget {
         child: Text(turn.question, style: const TextStyle(fontSize: 16)))),
       const SizedBox(height: 12),
       _surface(Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('РАСЧЁТ · ДАННЫЕ ПРИЛОЖЕНИЯ', style: TextStyle(color: AA.gray, fontSize: 12, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
         Text(r.title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
         if (stale) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Данные изменились. Повторите запрос.', style: TextStyle(fontWeight: FontWeight.w600))),
@@ -288,12 +303,12 @@ class _TurnCard extends StatelessWidget {
         SelectableText(r.detail, style: const TextStyle(fontSize: 15, height: 1.5)),
         if (turn.commentary != null) ...[
           const Divider(height: 28),
-          const Text('КОММЕНТАРИЙ GROQ · НЕ РАСЧЁТ', style: TextStyle(color: AA.gray, fontSize: 12, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
           SelectableText(turn.commentary!, style: const TextStyle(fontSize: 15, height: 1.5)),
-          const Text('Модель может ошибаться. Используйте проверенные показатели выше.', style: TextStyle(color: AA.gray, fontSize: 13)),
+          const Text('Пояснение справочное; расчёт приведён выше.', style: TextStyle(color: AA.gray, fontSize: 12)),
         ],
         if (turn.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(turn.error!)),
+        if (retry != null) TextButton.icon(onPressed: retry, icon: const Icon(Icons.refresh),
+          label: const Text('Повторить вопрос'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
         if (r.intent == AssistantIntent.draft || r.intent == AssistantIntent.import || r.intent == AssistantIntent.forecast)
           TextButton.icon(onPressed: () => context.go('/admin/import'), icon: const Icon(Icons.arrow_forward),
             label: const Text('Перейти в «Пересменка»'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
