@@ -22,6 +22,7 @@ const kAdminNav = [
   AdminNav('/admin/decisions', 'Центр решений', Icons.insights_outlined),
   AdminNav('/admin/assistant', 'Помощник', Icons.auto_awesome_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
+  AdminNav('/admin/calendar', 'Календарь', Icons.calendar_month_outlined),
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
   AdminNav('/admin/access', 'Доступ и ПИН', Icons.key_outlined),
   AdminNav('/admin/sport', 'Спорт', Icons.fitness_center_outlined),

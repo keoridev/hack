@@ -2,6 +2,7 @@ import 'package:app_base/core/router/app_routes.dart';
 import 'package:app_base/core/theme/app_colors.dart';
 import 'package:app_base/features/admin/presentation/admin_shell.dart';
 import 'package:app_base/features/admin/presentation/pages/access_page.dart';
+import 'package:app_base/features/admin/presentation/pages/calendar_page.dart';
 import 'package:app_base/features/admin/presentation/pages/import_page.dart';
 import 'package:app_base/features/admin/presentation/widgets/decision_center.dart';
 import 'package:app_base/features/admin/presentation/pages/overview_page.dart';
@@ -65,6 +66,7 @@ abstract final class AppRouter {
                   child: RoomsPage(camp: st.uri.queryParameters['camp'], corpus: st.uri.queryParameters['corpus']),
                 ),
               ),
+              GoRoute(path: '/admin/calendar', pageBuilder: (_, _) => const NoTransitionPage(child: CalendarPage())),
               GoRoute(path: '/admin/people', pageBuilder: (_, _) => const NoTransitionPage(child: PeoplePage())),
               GoRoute(path: '/admin/sport', pageBuilder: (_, _) => const NoTransitionPage(child: SportAdminPage())),
               GoRoute(path: '/admin/scale', pageBuilder: (_, _) => const NoTransitionPage(child: ScalabilityPage())),
