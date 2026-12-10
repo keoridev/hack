@@ -2,6 +2,7 @@ import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
+import 'package:app_base/features/admin/presentation/widgets/decision_center.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
@@ -334,6 +335,10 @@ class _ImportPageState extends State<ImportPage> {
           SizedBox(key: _draftKey, height: 24),
           Rule('Черновик расселения ${dmy(draft.date)}'),
           _DraftSummary(draft: draft),
+          if(draft.noPlace.isNotEmpty || [...draft.placed,...draft.returned].any((p)=>p.requiresReview)) ...[
+            const SizedBox(height:12),
+            Align(alignment:Alignment.centerLeft,child:Btn('Рассчитать варианты решения',icon:Icons.insights_outlined,kind:BtnKind.dark,onPressed:()=>showDecisionCenter(context,s,draftOnly:true))),
+          ],
           const SizedBox(height: 20),
           // Problem rows stay in sight after the allocation: where each will live, and
           // a hand-picked bed if needed.

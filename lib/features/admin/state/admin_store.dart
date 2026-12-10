@@ -229,6 +229,8 @@ class AdminStore extends ChangeNotifier {
 
   List<String> get demoFileNames => _demoFiles.keys.toList();
 
+  List<RotationList> get demoPlanningLists => List.unmodifiable(_lists.values.where((l)=>l.date.isAfter(appliedUntil)));
+
   // ------------------------------------------------------------- import
 
   bool _demoImport = false;

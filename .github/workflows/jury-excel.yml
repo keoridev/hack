@@ -1,7 +1,7 @@
 name: Excel jury acceptance
 on:
   push:
-    branches: ["feat/relocation-final-qa"]
+    branches: ["feat/relocation-final-qa", "feat/decision-center-v1"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
         run: flutter test test/admin/rule_engine_acceptance_test.dart --reporter expanded
       - if: always()
         run: flutter test test/admin/final_excel_edge_test.dart --reporter expanded
+      - if: always()
+        run: flutter test test/admin/decision_center_test.dart --reporter expanded
       - if: always()
         run: flutter test --dart-define="QA_XLSX_DIR=$RUNNER_TEMP/external-excel-pack" --reporter expanded
       - if: always()

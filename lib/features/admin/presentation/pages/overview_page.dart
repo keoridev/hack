@@ -1,6 +1,7 @@
 import 'package:app_base/core/theme/aa.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
+import 'package:app_base/features/admin/presentation/widgets/decision_center.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -74,6 +75,7 @@ class OverviewPage extends StatelessWidget {
       title: 'Обзор лагерей',
       subtitle: 'Состояние на ${dayMonth(kAdminNow)} ${kAdminNow.year}, ${hm(kAdminNow)} · Пионерский лагерь и лагерь 2700',
       actions: [
+        Btn('Центр решений',icon:Icons.insights_outlined,kind:BtnKind.outline,onPressed:()=>showDecisionCenter(context,s)),
         Btn('Загрузить список Excel',
             icon: Icons.upload_file_outlined, kind: BtnKind.primary, onPressed: () => context.go('/admin/import')),
       ],
