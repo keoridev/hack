@@ -133,7 +133,7 @@ class DecisionEngine {
       final a=Allocator(m,_copyStays(result.stays),extra:f.directory);
       final placed=List<Placement>.of(result.placed);
       final left=List<NoPlace>.of(result.noPlace);
-      final why=['Модель решения: $title','Правила 1–6 проверены'];
+      final why=['Модель решения: $title','Правила 1–7 проверены'];
       List<Bed> bedsFor(Person p,String corpus){
         final list=a.candidates(p,corpus);
         list.sort((b,c){

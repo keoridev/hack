@@ -1,7 +1,7 @@
 name: Excel jury acceptance
 on:
   push:
-    branches: ["feat/relocation-final-qa", "feat/decision-center-v1", "feat/decision-center-ux"]
+    branches: ["feat/relocation-final-qa", "feat/decision-center-v1", "feat/decision-center-ux", "feat/guest-room-separation"]
   workflow_dispatch:
 permissions:
   contents: read

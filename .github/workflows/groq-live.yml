@@ -1,0 +1,32 @@
+name: Groq live smoke
+on:
+  push:
+    branches: ["integration/altyn-assistant"]
+    paths:
+      - "tool/groq_live_smoke_test.dart"
+      - "lib/features/assistant/**"
+      - ".github/workflows/groq-live.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: groq-live-smoke
+  cancel-in-progress: true
+jobs:
+  live:
+    if: github.repository == 'kymuco/hack' && github.ref == 'refs/heads/integration/altyn-assistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Live Groq smoke
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: flutter test tool/groq_live_smoke_test.dart --reporter expanded

@@ -20,6 +20,7 @@ const kAdminNav = [
   AdminNav('/admin/reports', 'Заявки', Icons.build_outlined),
   AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
   AdminNav('/admin/decisions', 'Центр решений', Icons.insights_outlined),
+  AdminNav('/admin/assistant', 'Помощник', Icons.auto_awesome_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
   AdminNav('/admin/access', 'Доступ и ПИН', Icons.key_outlined),
@@ -38,7 +39,7 @@ class AdminShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decisions=location.startsWith('/admin/decisions');
+    final decisions=location.startsWith('/admin/decisions') || location.startsWith('/admin/assistant');
     final compact=decisions && MediaQuery.sizeOf(context).width<1000;
     return Theme(
       data: AppTheme.light,

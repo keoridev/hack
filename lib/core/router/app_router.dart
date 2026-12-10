@@ -11,6 +11,7 @@ import 'package:app_base/features/admin/presentation/pages/rules_log_pages.dart'
 import 'package:app_base/features/admin/presentation/pages/scalability_page.dart';
 import 'package:app_base/features/admin/presentation/pages/sport_admin_page.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
+import 'package:app_base/features/assistant/presentation/assistant_page.dart';
 import 'package:app_base/features/reports/presentation/admin_reports_page.dart';
 import 'package:app_base/features/worker/presentation/pages/bookings_page.dart';
 import 'package:app_base/features/worker/presentation/pages/home_page.dart';
@@ -54,6 +55,7 @@ abstract final class AppRouter {
             routes: [
               GoRoute(path: '/admin', pageBuilder: (_, _) => const NoTransitionPage(child: OverviewPage())),
               GoRoute(path: '/admin/reports', pageBuilder: (_, _) => const NoTransitionPage(child: AdminReportsPage())),
+              GoRoute(path: '/admin/assistant', pageBuilder: (_, _) => const NoTransitionPage(child: AssistantPage())),
               GoRoute(path: '/admin/import', pageBuilder: (_, _) => const NoTransitionPage(child: ImportPage())),
               GoRoute(path: '/admin/decisions', pageBuilder: (_, st) => NoTransitionPage(key:ValueKey(st.uri.toString()),child: DecisionPage(draftOnly:st.uri.queryParameters['mode']=='draft'))),
               GoRoute(
