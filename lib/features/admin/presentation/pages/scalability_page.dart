@@ -1,9 +1,11 @@
+import 'package:app_base/core/payroll/payroll.dart';
 import 'package:app_base/core/theme/aa.dart';
+import 'package:app_base/features/admin/domain/camp_models.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:flutter/material.dart';
 
-enum _ScaleSection { operations, optimizer, roadmap }
+enum _ScaleSection { operations, optimizer, integrations, roadmap }
 
 enum _DemoScenario { baseline, surge, incident }
 
@@ -62,6 +64,7 @@ class _ScalabilityPageState extends State<ScalabilityPage> {
               label: (v) => switch (v) {
                 _ScaleSection.operations => 'Готовность и резерв',
                 _ScaleSection.optimizer => 'Оптимизатор и среда',
+                _ScaleSection.integrations => 'Интеграции · 1С и зарплата',
                 _ScaleSection.roadmap => 'Архитектура и Roadmap',
               },
               onChanged: (v) => setState(() => section = v),
@@ -99,6 +102,7 @@ class _ScalabilityPageState extends State<ScalabilityPage> {
               }),
             ),
           _ScaleSection.optimizer => _OptimizerAndWellbeingView(store: s),
+          _ScaleSection.integrations => _IntegrationsView(store: s),
           _ScaleSection.roadmap => const _ArchitectureRoadmapView(),
         },
       ],
@@ -669,6 +673,149 @@ class _ArchitectureRoadmapView extends StatelessWidget {
               Tag('Интеграция с 1С / HR', color: AA.darkGray),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+
+String _mln(int v) => '${(v / 1e6).toStringAsFixed(1).replaceAll('.', ',')} млн с';
+
+/// 1C exchange: the camp sends the timesheet, 1C:ZUP returns rates and pay.
+class _IntegrationsView extends StatelessWidget {
+  const _IntegrationsView({required this.store});
+
+  final AdminStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final people = store.model.people;
+    final rows = <(Person, Payslip)>[];
+    for (final st in store.stays.values) {
+      final p = people[st.personId];
+      if (p == null || p.isGuest || !st.from.isBefore(kAdminNow)) continue;
+      final total = st.to.difference(st.from).inDays.clamp(1, 60);
+      final worked = kAdminNow.difference(st.from).inDays.clamp(1, total);
+      rows.add((
+        p,
+        Payslip.of(
+          tabNo: p.id,
+          position: p.position,
+          nightShift: p.shift == 'Ночная',
+          camp2700: p.camp == kCamp2700,
+          shifts: worked,
+          totalShifts: total,
+          rotationEnd: st.to,
+        ),
+      ));
+    }
+    rows.sort((a, b) => a.$1.id.compareTo(b.$1.id));
+    final gross = rows.fold<int>(0, (s, r) => s + r.$2.gross);
+    final net = rows.fold<int>(0, (s, r) => s + r.$2.net);
+    final shifts = rows.fold<int>(0, (s, r) => s + r.$2.shifts);
+    final staff = people.values.where((p) => !p.isGuest).length;
+    // A mix of camps, shifts and positions, not just the first ИТР rows.
+    final sample = <(Person, Payslip)>[];
+    final seen = <String>{};
+    for (final r in rows) {
+      final key = '${r.$1.camp}|${r.$1.shift}|${shiftRateFor(r.$1.position)}';
+      if (seen.add(key)) sample.add(r);
+      if (sample.length == 8) break;
+    }
+
+    Widget status(String t, Color c, {bool filled = false}) =>
+        Align(alignment: Alignment.centerLeft, child: Tag(t, color: c, filled: filled));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Callout(
+          icon: Icons.sync_alt,
+          title: 'Жайлоо не заменяет 1С, а кормит её точными данными',
+          text: 'Расселение уже знает, кто и сколько дней реально прожил на объекте, в какую смену и в каком лагере. '
+              'Эти дни уходят в 1С:ЗУП как табель, а обратно приходят ставка, начисления и дата выплаты. '
+              'Вахтовик видит свою зарплату в том же приложении, где комната и спортзал. Цифры ниже демо.',
+        ),
+        const SizedBox(height: 24),
+        KpiRow(children: [
+          Kpi(label: 'Сотрудников в обмене', value: '$staff', note: 'справочник кейса, без гостей'),
+          Kpi(label: 'Табель за сегодня', value: '$shifts', note: 'смен у ${rows.length} человек на объекте'),
+          Kpi(label: 'Начислено (демо)', value: _mln(gross), note: 'фонд оплаты текущих вахт'),
+          Kpi(label: 'К выплате (демо)', value: _mln(net), note: 'после соцфонда и подоходного'),
+        ]),
+        const SizedBox(height: 36),
+        const Rule('Обмен данными'),
+        SimpleTable(
+          columns: const ['Откуда → куда', 'Что передаётся', 'Когда', 'Статус'],
+          flex: const [3, 6, 2, 2],
+          rows: [
+            [
+              const Cell('Жайлоо → 1С:ЗУП', strong: true),
+              const Cell('Табель: дни на объекте, ночные смены, лагерь (высокогорная надбавка)'),
+              const Cell('каждый день 06:00'),
+              status('Демо в приложении', AA.orange, filled: true),
+            ],
+            [
+              const Cell('1С:ЗУП → Жайлоо', strong: true),
+              const Cell('Ставка, начисления, удержания, дата выплаты, остаток отпуска → экран вахтовика'),
+              const Cell('после расчёта'),
+              status('Демо в приложении', AA.orange, filled: true),
+            ],
+            [
+              const Cell('1С / HR → Жайлоо', strong: true),
+              const Cell('Приём, увольнение, перевод, график вахты: списки пересменки без Excel'),
+              const Cell('по событию'),
+              status('Этап 4', AA.gray),
+            ],
+            [
+              const Cell('Жайлоо → 1С:Бухгалтерия', strong: true),
+              const Cell('Проживание гостей и подрядчиков для выставления счетов'),
+              const Cell('раз в месяц'),
+              status('План', AA.gray),
+            ],
+            [
+              const Cell('СКУД → Жайлоо', strong: true),
+              const Cell('Фактический вход и выход: сверка табеля с реальным присутствием'),
+              const Cell('онлайн'),
+              status('План', AA.gray),
+            ],
+            [
+              const Cell('Жайлоо → Столовая, транспорт', strong: true),
+              const Cell('Порции и места в автобусе по сменам на каждую пересменку'),
+              const Cell('к пересменке'),
+              status('План', AA.gray),
+            ],
+          ],
+        ),
+        const SizedBox(height: 36),
+        const Rule('Пример ответа 1С:ЗУП · сотрудники на объекте (демо-ставки)'),
+        SimpleTable(
+          columns: const ['Сотрудник', 'Должность', 'Ставка', 'Смен', 'Начислено', 'К выплате'],
+          flex: const [4, 4, 2, 2, 2, 2],
+          rows: [
+            for (final (p, slip) in sample)
+              [
+                Cell(p.name, sub: 'таб. ${p.id} · ${campShort(p.camp)} · ${p.shift.toLowerCase()}', strong: true),
+                Cell(p.position),
+                Cell('${som(slip.rate)} с', number: true),
+                Cell('${slip.shifts} из ${slip.totalShifts}', number: true),
+                Cell('${som(slip.gross)} с', number: true),
+                Cell('${som(slip.net)} с', number: true, strong: true),
+              ],
+          ],
+        ),
+        const SizedBox(height: 36),
+        const Rule('Как подключается'),
+        const SimpleTable(
+          columns: ['Шаг', 'Что делаем'],
+          flex: [2, 8],
+          rows: [
+            [Cell('1. Канал', strong: true), Cell('Стандартный OData-интерфейс 1С или файл обмена XML/CSV по расписанию')],
+            [Cell('2. Ключ', strong: true), Cell('Табельный номер: он уже общий для 1С, списков ОК и расселения')],
+            [Cell('3. Сверка', strong: true), Cell('Расхождения табеля и 1С попадают коменданту как задача, а не теряются')],
+            [Cell('4. Доступ', strong: true), Cell('Вахтовик видит только свою зарплату, после входа по своему ПИН')],
+          ],
         ),
       ],
     );

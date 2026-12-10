@@ -1,4 +1,5 @@
 import 'package:app_base/core/theme/app_colors.dart';
+import 'package:app_base/features/worker/presentation/widgets/pay_card.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
 import 'package:flutter/material.dart';
@@ -81,6 +82,8 @@ class ProfilePage extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 20),
+            PayCard(worker: w),
             const SizedBox(height: 20),
             _ChoiceBlock<String>(
               title: store.t('prof.lang'),

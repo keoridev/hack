@@ -202,6 +202,9 @@ void main() {
 
     await tester.tap(find.text('Профиль'));
     await tester.pumpAndSettle();
+    expect(find.text('ЗАРПЛАТА ЗА ВАХТУ'), findsOneWidget);
+    await tester.ensureVisible(find.text('English'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
     expect(find.text('Profile'), findsWidgets);

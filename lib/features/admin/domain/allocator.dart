@@ -131,7 +131,7 @@ class Violation {
   final String text;
 }
 
-/// Allocator with the case rules 1–6 and the soft goals:
+/// Allocator with hard rules 1–7 and the soft goals:
 /// own bed first, then pack rooms of the same shift, then colleagues together.
 ///
 /// Works on indexes kept up to date on every move:
@@ -152,6 +152,7 @@ class Allocator {
 
   final Map<String, String> bedOf = {}; // personId → bedId
   final Map<String, int> _busy = {}; // roomId → occupied beds
+  final Map<String, int> _guestCount = {}; // roomId → guest residents
   final Map<String, Map<String, int>> _shifts = {}; // roomId → shift → residents
   final Map<String, Map<String, int>> _depts = {}; // roomId → department → residents
 
@@ -165,6 +166,10 @@ class Allocator {
     }
     _busy[roomId] = (_busy[roomId] ?? 0) + d;
     final p = people[s.personId];
+    if (p?.isGuest == true) {
+      final n = (_guestCount[roomId] ?? 0) + d;
+      if (n <= 0) { _guestCount.remove(roomId); } else { _guestCount[roomId] = n; }
+    }
     if (p != null) {
       final dp = _depts.putIfAbsent(roomId, () => {});
       dp[p.dept] = (dp[p.dept] ?? 0) + d;
@@ -229,6 +234,20 @@ class Allocator {
     return partner != null && partner != p.id && bedOf.containsKey(partner);
   }
 
+  /// Rule 7: guests and rotation workers never share a room. Count unknown
+  /// occupants as non-guests (audit separately reports unknown identities).
+  /// Exclude the person's current stay when validating a draft bed in that room.
+  bool roomTypeAllowed(Room r, Person p) {
+    var guests = _guestCount[r.id] ?? 0;
+    var busy = busyIn(r.id);
+    final own = bedOf[p.id];
+    if (own != null && m.bedById[own]?.roomId == r.id) {
+      busy--;
+      if (people[p.id]?.isGuest == true) guests--;
+    }
+    return p.isGuest ? busy == guests : guests == 0;
+  }
+
   /// Hard-rule check of one room for one person. Null — the room is admissible.
   String? whyNot(Room r, Person p) {
     if (!validPerson(p)) return 'Уточните пол, смену и лагерь в ОК';
@@ -238,6 +257,7 @@ class Allocator {
       return p.female ? '${r.id}: не женский этаж (правило 4)' : '${r.id}: женский этаж (правило 4)';
     }
     if (!_zoneAllowed(r, p)) return '${r.id}: не соответствует этажу или смене корпуса';
+    if (!roomTypeAllowed(r,p)) return '${r.id}: гости и вахтовики проживают раздельно (правило 7)';
     final sh = roomShift(r.id, except: p.id);
     if (sh != null && !p.isGuest && sh != p.shift) {
       return '${r.id}: в комнате живёт ${_shiftWord(sh)} смена (правило 2)';
@@ -247,7 +267,7 @@ class Allocator {
 
   /// Same as [whyNot] == null, without building text (hot path).
   bool admissible(Room r, Person p) {
-    if (!validPerson(p) || r.repair || r.camp != p.camp || !_zoneAllowed(r,p)) return false;
+    if (!validPerson(p) || r.repair || r.camp != p.camp || !_zoneAllowed(r,p) || !roomTypeAllowed(r,p)) return false;
     if (p.isGuest) return true;
     final sh = _shifts[r.id];
     if (sh == null || sh.isEmpty) return true;
@@ -300,6 +320,7 @@ class Allocator {
   Map<String,String> _planShifts(List<(RotationRow,Person,String?)> rest) {
     final groups = <String,List<Person>>{};
     for (final (_,p,_) in rest) {
+      if (p.isGuest) continue; // guests do not consume day/night capacity
       groups.putIfAbsent('${p.camp}|${m.corpusFor(p)}|${p.sex}',()=>[]).add(p);
     }
     final plan = <String,String>{};
@@ -310,7 +331,7 @@ class Allocator {
       if(day==0 || night==0) continue;
       final empty = <(Room, int)>[];
       for(final r in m.zone(p.camp,m.corpusFor(p))){
-        if(r.repair || !_zoneAllowed(r,p)) continue;
+        if(r.repair || !_zoneAllowed(r,p) || !roomTypeAllowed(r,p)) continue;
         final free=freeBeds(r).where((b)=>b.fixedTab==null&&b.partnerTab==null).length;
         if(free==0) continue;
         final sh=roomShift(r.id);
@@ -370,6 +391,7 @@ class Allocator {
       group: known?.group ?? '',
       partner: known?.partner,
       isNew: known == null,
+      isGuest: known?.isGuest ?? false,
     );
   }
 
@@ -407,12 +429,14 @@ class Allocator {
         // silently change an existing resident's attributes. Account for it.
         final resident = people[p.id] ?? p;
         final conflict = resident.camp != p.camp || resident.shift != p.shift || resident.sex != p.sex;
+        final mixed = !roomTypeAllowed(m.roomOf(existingBed),resident);
         final why = [
           'Уже проживает на кровати $existingBed: размещение и даты не изменены',
           if (conflict)
             'Данные ОК отличаются от текущего проживания: требуется решение коменданта',
+          if (mixed) 'Нарушение правила 7: гости и вахтовики в одной комнате; требуется переселение',
         ];
-        final placement = Placement(person: resident, bedId: existingBed, why: why, requiresReview: conflict);
+        final placement = Placement(person: resident, bedId: existingBed, why: why, requiresReview: conflict || mixed);
         final bed = m.bedById[existingBed]!;
         (bed.isFixedFor(p.id) ? returned : placed).add(placement);
         continue;
@@ -499,9 +523,12 @@ class Allocator {
         ?note,
         'Лагерь ${campShort(p.camp)}: работает там (правило 1)',
         profile,
-        mates > 0
+        if (p.isGuest)
+          (mates > 0 ? 'В ${room.id} проживают только гости (правило 7)' : 'Занята пустая комната для гостя (правило 7)')
+        else
+          (mates > 0
             ? 'В ${room.id} уже живёт ${_shiftWord(p.shift)} смена: уплотняем, пустые комнаты бережём (правило 2)'
-            : 'Комнат с той же сменой и свободной кроватью нет, занята пустая комната',
+            : 'Комнат с той же сменой и свободной кроватью нет, занята пустая комната'),
         if (p.isNew) 'Новый сотрудник: своей кровати ещё нет, поэтому подбираем комнату по правилам',
       ];
       put(Stay(
@@ -544,8 +571,8 @@ class Allocator {
     }
 
     final zone = m.zone(p.camp, corpus).where((r) => r.female == p.female).toList();
-    var total = 0, busy = 0, repairBeds = 0, otherShiftBeds = 0, reservedBeds = 0;
-    final repairRooms = <String>[], otherShiftRooms = <String>[];
+    var total = 0, busy = 0, repairBeds = 0, otherShiftBeds = 0, reservedBeds = 0, separatedBeds = 0;
+    final repairRooms = <String>[], otherShiftRooms = <String>[], separatedRooms = <String>[];
     for (final r in zone) {
       final n = bedsIn(r.id);
       final b = busyIn(r.id);
@@ -556,7 +583,10 @@ class Allocator {
         if (eligible > 0) { repairBeds += eligible; repairRooms.add(r.id); }
       } else {
         reservedBeds += n - b - eligible;
-        if (eligible > 0 && !admissible(r,p) && _zoneAllowed(r,p)) {
+        if (eligible > 0 && _zoneAllowed(r,p) && !roomTypeAllowed(r,p)) {
+          separatedBeds += eligible;
+          separatedRooms.add(r.id);
+        } else if (eligible > 0 && !admissible(r,p) && _zoneAllowed(r,p)) {
           otherShiftBeds += eligible;
           otherShiftRooms.add(r.id);
         }
@@ -568,7 +598,12 @@ class Allocator {
             ? 'в лагере 2700 ($corpus)'
             : 'в корпусе $corpus';
     final String reason;
-    if (otherShiftBeds > 0) {
+    if (separatedBeds > 0) {
+      reason = 'Нет подходящих мест $where: $separatedBeds ${_beds(separatedBeds)} недоступны из-за раздельного проживания гостей и вахтовиков (правило 7; ${separatedRooms.take(3).join(', ')})'
+          '${otherShiftBeds > 0 ? '; ещё $otherShiftBeds недоступны из-за смены' : ''}'
+          '${repairBeds > 0 ? '; ещё $repairBeds на ремонте' : ''}';
+      why.add('Правило 7: свободная кровать в комнате другой категории жильцов не считается доступной');
+    } else if (otherShiftBeds > 0) {
       reason = '${where[0].toUpperCase()}${where.substring(1)} нет свободных комнат для ${_shiftGen(p.shift)} смены: свободно ещё $otherShiftBeds '
           '${_beds(otherShiftBeds)}, но только там, где живёт ${_shiftWord(p.shift == 'Ночная' ? 'Дневная' : 'Ночная')} смена '
           '(${otherShiftRooms.take(3).join(', ')})${repairBeds > 0 ? '; ещё $repairBeds ${_beds(repairBeds)} на ремонте (${repairRooms.join(', ')})' : ''}';
@@ -634,6 +669,7 @@ class Allocator {
     }
     if (r.female && !p.female) return 'Нельзя переселить: женский этаж (П3, 2 этаж)';
     if (!r.female && p.female) return 'Нельзя переселить: женщины живут только на женском этаже (П3, 2 этаж)';
+    if (!roomTypeAllowed(r,p)) return 'Нельзя переселить: гости и вахтовики проживают раздельно (правило 7)';
     final sh = roomShift(r.id, except: p.id);
     if (sh != null && !p.isGuest && sh != p.shift) {
       return 'Нельзя переселить: в этой комнате живёт ${_shiftWord(sh)} смена (у сотрудника — ${_shiftWord(p.shift)})';
@@ -685,6 +721,8 @@ class Allocator {
       if (busyIn(r.id) > bedsIn(r.id) || bedsIn(r.id) > r.places) {
         out.add(Violation(6, '${r.id}: жильцов ${busyIn(r.id)}, кроватей ${bedsIn(r.id)}, мест ${r.places}'));
       }
+      final guests = _guestCount[r.id] ?? 0;
+      if (guests > 0 && busyIn(r.id) > guests) out.add(Violation(7, '${r.id}: гости и вахтовики проживают в одной комнате'));
       final sh = _shifts[r.id];
       if (sh != null && sh.length > 1) out.add(Violation(2, '${r.id}: в одной комнате дневная и ночная смена'));
     }
