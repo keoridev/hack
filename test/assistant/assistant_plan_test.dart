@@ -74,7 +74,7 @@ void main() {
       var calls = 0;
       final c = GroqClient(retryDelay: Duration.zero, clientFactory: () => MockClient((_) async {
         calls++;
-        return http.Response('{}',status);
+        return http.Response('{}',status,headers:status==429?{'retry-after':'120'}:{});
       }));
       await expectLater(c.planQuestion('Прогноз', 'key', accountingDate: DateTime(2026), forecastDates: []), throwsA(isA<GroqFailure>()));
       expect(calls,status == 500 ? 4 : 1);
@@ -90,6 +90,68 @@ void main() {
     final pending = c.planQuestion('Прогноз', 'key', accountingDate: DateTime(2026), forecastDates: []);
     c.cancelAll();
     await expectLater(pending, throwsA(isA<GroqFailure>()));
+    expect(calls,1);
+  });
+
+  test('rate-limit retry-after parser accepts seconds and valid HTTP-date',(){
+    expect(GroqClient.parseRetryAfter('1.25'),const Duration(milliseconds:1250));
+    expect(GroqClient.parseRetryAfter('Thu, 10 Dec 2026 06:00:05 GMT',now:DateTime.utc(2026,12,10,6)),const Duration(seconds:5));
+    expect(GroqClient.parseRetryAfter('garbage'),isNull);
+    expect(GroqClient.parseRetryAfter('-1'),isNull);
+    expect(GroqClient.parseRetryAfter('NaN'),isNull);
+    expect(GroqClient.parseRetryAfter('Thu, 31 Feb 2026 06:00:05 GMT'),isNull);
+  });
+  test('429 retries with same question and scenario context; countdown cleared',()async{
+    var calls=0;
+    final waits=<Duration?>[];
+    const previous=AssistantPlan(intent:AssistantIntent.simulation,count:25,date:'next');
+    final c=GroqClient(rateBackoff:Duration.zero,clientFactory:()=>MockClient((r)async{
+      calls++;
+      final body=jsonDecode(r.body) as Map;
+      final input=jsonDecode(body['messages'][1]['content']) as Map;
+      expect(input['question'],'А если сорок?');
+      expect(input['previous_plan']['count'],25);
+      if(calls<3)return http.Response('{}',429,headers:{'retry-after':'0.005'});
+      return http.Response(jsonEncode({'choices':[{'message':{'content':jsonEncode(const AssistantPlan(intent:AssistantIntent.simulation,count:40,date:'next').toJson())}}]}),200);
+    }));
+    final result=await c.planQuestion('А если сорок?','key',accountingDate:DateTime(2026),forecastDates:[],previous:previous,onRateLimitWait:waits.add);
+    expect(result.count,40);expect(calls,3);
+    expect(waits,[const Duration(milliseconds:5),null,const Duration(milliseconds:5),null]);
+  });
+  test('long rate limit returns immediately, manual retry and commentary respect cooldown',()async{
+    var calls=0;
+    final c=GroqClient(clientFactory:()=>MockClient((_)async{
+      calls++;return http.Response('{}',429,headers:{'retry-after':'120'});
+    }));
+    Future<AssistantPlan> ask()=>c.planQuestion('Прогноз','key',accountingDate:DateTime(2026),forecastDates:[]);
+    final error=throwsA(isA<GroqFailure>().having((e)=>e.rateLimited,'rateLimited',true));
+    await expectLater(ask(),error);
+    await expectLater(ask(),error);
+    await expectLater(c.explain(AssistantReport(AssistantIntent.occupancy,'','',{'x':1}),'key'),error);
+    expect(calls,1);
+    expect(c.cooldownRemaining.inSeconds,greaterThan(100));
+  });
+  test('429 retry count bounded and cancel during wait prevents new request',()async{
+    var calls=0;
+    final c=GroqClient(rateBackoff:Duration.zero,clientFactory:()=>MockClient((_)async{
+      calls++;return http.Response('{}',429,headers:{'retry-after':'0'});
+    }));
+    await expectLater(c.planQuestion('Прогноз','key',accountingDate:DateTime(2026),forecastDates:[]),throwsA(isA<GroqFailure>()));
+    expect(calls,4);
+    calls=0;
+    final cancel=GroqClient(clientFactory:()=>MockClient((_)async{
+      calls++;return http.Response('{}',429,headers:{'retry-after':'5'});
+    }));
+    await expectLater(cancel.planQuestion('Прогноз','key',accountingDate:DateTime(2026),forecastDates:[],
+      onRateLimitWait:(d){if(d!=null)cancel.cancelAll();}),throwsA(isA<GroqFailure>()));
+    expect(calls,1);
+  });
+  test('rate wait cannot exceed total deadline',()async{
+    var calls=0;
+    final c=GroqClient(totalTimeout:const Duration(milliseconds:100),clientFactory:()=>MockClient((_)async{
+      calls++;return http.Response('{}',429,headers:{'retry-after':'1'});
+    }));
+    await expectLater(c.planQuestion('Прогноз','key',accountingDate:DateTime(2026),forecastDates:[]),throwsA(isA<GroqFailure>().having((e)=>e.rateLimited,'rateLimited',true)));
     expect(calls,1);
   });
 
