@@ -19,6 +19,7 @@ const kAdminNav = [
   AdminNav('/admin', 'Обзор', Icons.space_dashboard_outlined),
   AdminNav('/admin/reports', 'Заявки', Icons.build_outlined),
   AdminNav('/admin/import', 'Пересменка', Icons.upload_file_outlined),
+  AdminNav('/admin/decisions', 'Центр решений', Icons.insights_outlined),
   AdminNav('/admin/rooms', 'Номерной фонд', Icons.meeting_room_outlined),
   AdminNav('/admin/people', 'Сотрудники', Icons.badge_outlined),
   AdminNav('/admin/access', 'Доступ и ПИН', Icons.key_outlined),
@@ -37,18 +38,24 @@ class AdminShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final decisions=location.startsWith('/admin/decisions');
+    final compact=decisions && MediaQuery.sizeOf(context).width<1000;
     return Theme(
       data: AppTheme.light,
       child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+        data: decisions ? MediaQuery.of(context) : MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
         child: AdminScope(
           store: store,
           child: Scaffold(
             backgroundColor: Colors.white,
+            appBar: compact ? AppBar(title:const Text('Альянс Алтын')) : null,
+            drawer: compact ? Drawer(child:SafeArea(child:_Sidebar(location:location))) : null,
             body: Row(
               children: [
-                _Sidebar(location: location),
-                const VerticalDivider(width: 1, color: AA.gray200),
+                if(!compact)...[
+                  _Sidebar(location: location),
+                  const VerticalDivider(width: 1, color: AA.gray200),
+                ],
                 Expanded(
                   child: ListenableBuilder(
                     listenable: store,
@@ -117,8 +124,9 @@ class _Sidebar extends StatelessWidget {
               child: Text('ВАХТОВЫЕ ЛАГЕРЯ · ДЖЕРУЙ', style: AA.label(AA.gray)),
             ),
             const SizedBox(height: 32),
-            for (final n in kAdminNav) _NavItem(item: n, active: n == active),
-            const Spacer(),
+            Expanded(child:ListView(padding:EdgeInsets.zero,children:[
+              for (final n in kAdminNav) _NavItem(item: n, active: n == active),
+            ])),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: AA.gray100, borderRadius: BorderRadius.circular(16)),
@@ -172,7 +180,10 @@ class _NavItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(AA.rButton),
         child: InkWell(
           borderRadius: BorderRadius.circular(AA.rButton),
-          onTap: () => context.go(item.path),
+          onTap: () {
+            if(Scaffold.of(context).isDrawerOpen) Navigator.of(context).pop();
+            context.go(item.path);
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             child: Row(children: [
