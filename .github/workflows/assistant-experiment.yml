@@ -1,0 +1,23 @@
+name: Assistant experiment acceptance
+on:
+  push:
+    branches: ["experiment/altyn-assistant-groq", "integration/altyn-assistant"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter test test/assistant --reporter expanded
+      - run: python3 test/fixtures/rebuild_external_excel_pack.py "$RUNNER_TEMP/external-excel-pack"
+      - run: flutter test --dart-define="QA_XLSX_DIR=$RUNNER_TEMP/external-excel-pack" --reporter expanded
+      - if: always()
+        run: flutter build web --release
