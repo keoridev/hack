@@ -3,6 +3,7 @@ import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/admin/presentation/admin_ui.dart';
 import 'package:app_base/features/assistant/domain/assistant_engine.dart';
 import 'package:app_base/features/assistant/data/groq_client.dart';
+import 'package:app_base/features/assistant/data/groq_key_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -28,6 +29,13 @@ class _AssistantPageState extends State<AssistantPage> {
   final _turns = <_Turn>[];
   final _groq = GroqClient();
   String? _key;
+  bool _keyLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadKey();
+  }
   String? _profile;
   DateTime? _date;
   bool _busy = false;
@@ -49,9 +57,14 @@ class _AssistantPageState extends State<AssistantPage> {
     });
   }
 
-  Future<void> _connect() async {
-    final result = await showDialog<String>(context: context, builder: (_) => const _KeyDialog());
-    if (mounted && result != null) setState(() => _key = result);
+  Future<void> _loadKey() async {
+    if (!_keyLoading) setState(() => _keyLoading = true);
+    final key = await loadGroqKey();
+    if (!mounted) return;
+    setState(() {
+      _key = key;
+      _keyLoading = false;
+    });
   }
 
   Future<void> _send(String value, {int? scenarioCount}) async {
@@ -102,7 +115,6 @@ class _AssistantPageState extends State<AssistantPage> {
     _busy = false;
     _turns.clear();
     _question.clear();
-    _key = null;
   });
 
   @override
@@ -126,13 +138,18 @@ class _AssistantPageState extends State<AssistantPage> {
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
-                onPressed: _busy ? null : (_key == null ? _connect : () => setState(() => _key = null)),
+                onPressed: _busy || _keyLoading ? null : (_key == null ? _loadKey : () => setState(() => _key = null)),
                 icon: Icon(_key == null ? Icons.cloud_off_outlined : Icons.cloud_done_outlined),
-                label: Text(_key == null ? 'Локально · подключить Groq' : 'Groq включён · отключить'),
+                label: Text(_keyLoading ? 'Читаем конфигурацию…' : _key == null ? 'Локально · перечитать ключ' : 'Ключ Groq загружен · отключить'),
                 style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48))),
               TextButton.icon(onPressed: _clear, icon: const Icon(Icons.delete_outline),
-                label: const Text('Очистить чат и ключ'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+                label: const Text('Очистить чат'), style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
             ]),
+            const SizedBox(height: 8),
+            Text(_key == null
+                ? 'Groq необязателен. Файл groq_key.txt — в рабочей папке или рядом с приложением (десктоп).'
+                : 'В Groq отправляются только тип запроса и числовые показатели, без текста вопроса и личных данных.',
+              style: const TextStyle(color: AA.gray, fontSize: 13)),
             const SizedBox(height: 16),
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final q in ['Сколько свободных мест?', 'Прогноз пересменок', 'Объясни черновик', 'Ошибки Excel'])
@@ -247,33 +264,3 @@ class _TurnCard extends StatelessWidget {
   }
 }
 
-class _KeyDialog extends StatefulWidget {
-  const _KeyDialog();
-  @override
-  State<_KeyDialog> createState() => _KeyDialogState();
-}
-
-class _KeyDialogState extends State<_KeyDialog> {
-  final _controller = TextEditingController();
-  bool _consent = false;
-  @override
-  void dispose() { _controller.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Подключить Groq'),
-    content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
-      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Эксперимент. В Groq отправляются только тип запроса и агрегированные числа, без текста вопроса, имён и табельных номеров. Используйте собственный тестовый ключ. Он хранится только в памяти этого экрана.'),
-        const SizedBox(height: 16),
-        TextField(controller: _controller, obscureText: true, autocorrect: false, enableSuggestions: false,
-          onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'API-ключ Groq')),
-        const SizedBox(height: 12),
-        CheckboxListTile(contentPadding: EdgeInsets.zero, value: _consent, onChanged: (v) => setState(() => _consent = v == true),
-          title: const Text('Разрешаю отправлять агрегаты в Groq')),
-      ]))),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
-      FilledButton(onPressed: !_consent || _controller.text.trim().isEmpty ? null :
-        () => Navigator.pop(context, _controller.text.trim()), child: const Text('Подключить')),
-    ]);
-}
