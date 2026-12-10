@@ -186,7 +186,9 @@ enum IssueLevel { block, warn }
 enum IssueCode { columns, tab, fields, directory, interval, date, other }
 
 class ImportIssue {
-  const ImportIssue(this.level, this.sheet, this.line, this.text, {this.code = IssueCode.other});
+  const ImportIssue(this.level, this.sheet, this.line, this.text, {this.code = IssueCode.other, this.field});
+
+  final String? field;
 
   final IssueCode code;
   final IssueLevel level;
@@ -220,7 +222,9 @@ class RotationList {
 }
 
 class Placement {
-  const Placement({required this.person, required this.bedId, required this.why});
+  const Placement({required this.person, required this.bedId, required this.why, this.requiresReview = false});
+
+  final bool requiresReview;
 
   final Person person;
   final String bedId;
@@ -228,7 +232,9 @@ class Placement {
 }
 
 class NoPlace {
-  const NoPlace({required this.person, required this.corpus, required this.reason, required this.why, required this.options});
+  const NoPlace({required this.person, required this.corpus, required this.reason, required this.why, required this.options, this.requiresClarification = false});
+
+  final bool requiresClarification;
 
   final Person person;
   final String corpus;

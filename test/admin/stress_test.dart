@@ -226,7 +226,7 @@ void main() {
   });
 
   test('broken Excel: empty / odd cells do not turn into "М / Дневная / Пионерский"', () {
-    final bytes = xlsx({
+    final sheets = <String, List<List<String>>>{
       'Заезд': [
         ['Список работников на вахту: заезд 01.01.2027'],
         [],
@@ -236,15 +236,23 @@ void main() {
         ['', 'Без табельного', 'М', 'Дневная', 'Пионерский лагерь', '16.01.2027', ''],
         ['8003', 'Нормальный', 'м', 'НОЧНАЯ', 'лагерь 2700', '', 'Новый сотрудник'],
       ],
-    });
-    final list = parseRotationXlsx(bytes, 'broken.xlsx', directory: const {});
+    };
+    final list = parseRotationXlsx(xlsx(sheets), 'broken.xlsx', directory: const {});
     expect(list.arrivals.map((r) => r.tab), ['8001', '8002', '8003']);
     expect(list.issues.where((i) => i.level == IssueLevel.block).single.text, contains('Пустой табельный номер'));
     expect(list.issues.any((i) => i.text.contains('«Пол» — пусто')), isTrue);
     expect(list.issues.any((i) => i.text.contains('непонятное значение «вечерняя»')), isTrue);
     final m = camp(roomsPerCorpus: 2);
     final a = Allocator(m, {});
-    final r = a.run(list);
+    // A structural error is fatal even for direct engine callers.
+    expect(list.blocked, isTrue);
+    expect(() => a.run(list), throwsStateError);
+    expect(a.stays, isEmpty);
+    // Reparse the corrected source, not a list with validation disabled.
+    sheets['Заезд']!.removeWhere((r) => r.isNotEmpty && r.first.isEmpty);
+    final corrected = parseRotationXlsx(xlsx(sheets), 'corrected.xlsx', directory: const {});
+    expect(corrected.blocked, isFalse);
+    final r = a.run(corrected);
     expectRulesHold(a, r, 3);
     expect(r.noPlace.map((n) => n.person.id), containsAll(['8001', '8002']));
     expect(r.noPlace.firstWhere((n) => n.person.id == '8001').reason, contains('не указано: пол'));

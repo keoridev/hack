@@ -21,32 +21,32 @@ List<Map<String, String>> parseCsv(String text) {
   ];
 }
 
-final _dmy = RegExp(r'(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})');
-final _ymd = RegExp(r'(\d{4})[./-](\d{1,2})[./-](\d{1,2})');
+final _dmy = RegExp(r'(?:^|[^\d])(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?!\d)');
+final _ymd = RegExp(r'(?:^|[^\d])(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)');
+final _dateCell = RegExp(r'^(?:\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})$');
+
+DateTime? _calendarDate(int year, int month, int day) {
+  if (year < 1 || year > 9999 || month < 1 || month > 12 ||
+      day < 1 || day > 31) return null;
+  final d = DateTime(year, month, day);
+  return d.year == year && d.month == month && d.day == day ? d : null;
+}
 
 DateTime? parseDate(String? s) {
-  if (s == null || s.isEmpty) return null;
+  if (s == null || s.trim().isEmpty) return null;
   final y = _ymd.firstMatch(s);
   if (y != null) {
-    final year = int.parse(y[1]!);
-    final month = int.parse(y[2]!);
-    final day = int.parse(y[3]!);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return DateTime(year, month, day);
-    }
+    return _calendarDate(int.parse(y[1]!), int.parse(y[2]!), int.parse(y[3]!));
   }
   final m = _dmy.firstMatch(s);
-  if (m != null) {
-    final day = int.parse(m[1]!);
-    final month = int.parse(m[2]!);
-    var year = int.parse(m[3]!);
-    if (year < 100) year += 2000;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return DateTime(year, month, day);
-    }
-  }
-  return null;
+  if (m == null) return null;
+  var year = int.parse(m[3]!);
+  if (m[3]!.length == 2) year += 2000;
+  return _calendarDate(year, int.parse(m[2]!), int.parse(m[1]!));
 }
+
+DateTime? _parseDateCell(String value) =>
+    _dateCell.hasMatch(value.trim()) ? parseDate(value.trim()) : null;
 
 const _fields = <String, List<String>>{
   'tab': ['таб', 'перс', 'id сотруд'],
@@ -109,6 +109,8 @@ RotationList parseRotationXlsx(
   final columns = <String, String>{};
   final held = <HeldRow>[];
   DateTime? date;
+  final seenArrivals = <String>{};
+  final seenDepartures = <String>{};
 
   final hasNamedSheets = book.keys.any((name) {
     final l = name.toLowerCase();
@@ -185,7 +187,7 @@ RotationList parseRotationXlsx(
       return i == null || i >= r.length ? '' : r[i];
     }
 
-    final seen = <String>{};
+    final seen = isOut ? seenDepartures : seenArrivals;
     for (var i = headerAt + 1; i < rows.length; i++) {
       final r = rows[i];
       if (r.every((c) => c.isEmpty)) continue;
@@ -201,8 +203,8 @@ RotationList parseRotationXlsx(
         position: at(r, 'position'),
         shift: _shift(at(r, 'shift')),
         camp: _camp(at(r, 'camp')),
-        from: parseDate(at(r, 'from')),
-        to: parseDate(at(r, 'to')),
+        from: _parseDateCell(at(r, 'from')),
+        to: _parseDateCell(at(r, 'to')),
         note: at(r, 'note'),
       );
       if (tab.isEmpty) {
@@ -229,6 +231,17 @@ RotationList parseRotationXlsx(
       }
       final from = row.from;
       final to = row.to;
+      var invalidDate = false;
+      for (final (value, field) in [(from, 'from'), (to, 'to')]) {
+        final raw = at(r, field).trim();
+        if (raw.isNotEmpty && value == null) {
+          invalidDate = true;
+          issues.add(ImportIssue(IssueLevel.block, sheetName, line,
+              '$tab: «${fieldTitles[field]}» — недопустимая дата «$raw»',
+              code: IssueCode.date, field: field));
+        }
+      }
+      if (invalidDate) { held.add(HeldRow(row, isOut: isOut)); continue; }
       if (from != null && to != null && !from.isBefore(to)) {
         issues.add(
           ImportIssue(
@@ -241,6 +254,7 @@ RotationList parseRotationXlsx(
         continue;
       }
       final known = directory[tab];
+      var invalidKnownField = false;
       if (!isOut) {
         for (final (v, f) in [
           (row.sex, 'sex'),
@@ -248,8 +262,14 @@ RotationList parseRotationXlsx(
           (row.camp, 'camp'),
         ]) {
           if (v.isNotEmpty) continue;
-          final raw = at(r, f);
+          final raw = at(r, f).trim();
           final what = raw.isEmpty ? 'пусто' : 'непонятное значение «$raw»';
+          if (known != null && raw.isNotEmpty) {
+            invalidKnownField = true;
+            issues.add(ImportIssue(IssueLevel.block, sheetName, line,
+                '$tab ${row.name}: «${fieldTitles[f]}» — $what. Уточните в ОК', code: IssueCode.fields, field: f));
+            continue;
+          }
           issues.add(
             ImportIssue(
               IssueLevel.warn,
@@ -261,6 +281,7 @@ RotationList parseRotationXlsx(
           );
         }
       }
+      if (invalidKnownField) { held.add(HeldRow(row, isOut: isOut)); continue; }
       if (known == null && !row.isNew && !isOut) {
         issues.add(
           ImportIssue(
@@ -338,7 +359,8 @@ RotationList parseRotationXlsx(
   }
   date ??= parseDate(fileName) ??
       arrivals.map((a) => a.from).whereType<DateTime>().firstOrNull ??
-      departures.map((d) => d.to ?? d.from).whereType<DateTime>().firstOrNull;
+      departures.map((d) => d.to ?? d.from).whereType<DateTime>().firstOrNull ??
+      held.map((h) => h.isOut ? h.row.to : h.row.from).whereType<DateTime>().firstOrNull;
   if (date == null) {
     issues.add(
       const ImportIssue(
@@ -348,7 +370,15 @@ RotationList parseRotationXlsx(
         'Не удалось определить дату пересменки', code: IssueCode.date),
     );
   }
-  if (arrivals.isEmpty && departures.isEmpty) {
+  if (date != null) {
+    for (final row in arrivals) {
+      if (row.to != null && !date.isBefore(row.to!)) {
+        issues.add(ImportIssue(IssueLevel.block, row.sheet, row.line,
+            '${row.tab}: дата выезда не позже даты пересменки', code: IssueCode.interval));
+      }
+    }
+  }
+  if (arrivals.isEmpty && departures.isEmpty && held.isEmpty) {
     issues.add(
       const ImportIssue(
         IssueLevel.block,
@@ -370,22 +400,23 @@ RotationList parseRotationXlsx(
 
 String _sex(String v) {
   final s = v.trim().toUpperCase();
-  if (s.startsWith('Ж') || s == 'F' || s == 'W') return 'Ж';
-  if (s.startsWith('М') || s == 'M') return 'М';
+  if (const ['Ж', 'ЖЕН', 'ЖЕН.', 'ЖЕНСКИЙ', 'ЖЕНЩИНА', 'F', 'W', 'FEMALE'].contains(s)) return 'Ж';
+  if (const ['М', 'МУЖ', 'МУЖ.', 'МУЖСКОЙ', 'МУЖЧИНА', 'M', 'MALE'].contains(s)) return 'М';
   return '';
 }
 
 String _shift(String v) {
   final s = v.trim().toLowerCase();
-  if (s.startsWith('н') || s == 'night' || s == '2') return 'Ночная';
-  if (s.startsWith('д') || s == 'day' || s == '1') return 'Дневная';
+  if (const ['н', 'н.', 'ночь', 'ночная', 'ночная смена', 'night', '2'].contains(s)) return 'Ночная';
+  if (const ['д', 'д.', 'день', 'дневная', 'дневная смена', 'day', '1'].contains(s)) return 'Дневная';
   return '';
 }
 
 String _camp(String v) {
   final s = v.trim().toLowerCase();
-  if (s.contains('2700') || s == 'рудник') return kCamp2700;
-  if (s.contains('пионер') || s.contains('1800')) return kPioneer;
+  if (const ['2700', 'лагерь 2700', 'лагерь 2700 (2700 м)', 'рудник', '2700 м'].contains(s)) return kCamp2700;
+  if (const ['1800', 'лагерь 1800', '1800 м', 'пионерский', 'пионер', 'пионерский лагерь',
+    'лагерь пионерский', 'пионерский лагерь (1800 м)', 'пионерский (1800 м)', 'пионерский (1800)', 'пионерский лагерь (1800)'].contains(s)) return kPioneer;
   return '';
 }
 
@@ -412,7 +443,7 @@ DateTime? _rotationDate(
     issues.add(
       ImportIssue(
         IssueLevel.block,
-        out ? 'Выезд' : 'Заезд',
+        r.sheet.isEmpty ? (out ? 'Выезд' : 'Заезд') : r.sheet,
         r.line,
         '${r.tab} ${r.name}: дата ${out ? 'выезда' : 'заезда'} ${_dm(d)}, а у остальных ${_dm(main)}. '
             'В одном файле только одна пересменка', code: IssueCode.date),

@@ -1,0 +1,27 @@
+name: Zhailoo QA acceptance
+on:
+  push:
+    branches: ["qa/acceptance-v1", "qa/main-sync-v1"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Independent acceptance
+        run: flutter test test/admin/qa_acceptance_test.dart --reporter expanded
+      - name: Full suite
+        if: always()
+        run: flutter test --reporter expanded
+      - name: Web release
+        if: always()
+        run: flutter build web --release

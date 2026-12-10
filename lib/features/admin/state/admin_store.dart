@@ -231,10 +231,20 @@ class AdminStore extends ChangeNotifier {
 
   // ------------------------------------------------------------- import
 
-  void importBytes(Uint8List bytes, String name) {
-    imported = parseRotationXlsx(bytes, name, directory: people);
+  bool _demoImport = false;
+  bool get isDemoImport => _demoImport;
+  void _invalidateDraft() {
     draft = null;
+    _draftExtra = {};
     manualBeds.clear();
+  }
+
+  void importBytes(Uint8List bytes, String name) {
+    _demoImport = false;
+    imported = null;
+    _invalidateDraft();
+    try { imported = parseRotationXlsx(bytes, name, directory: people); }
+    catch (_) { _changed(); rethrow; }
     log.add(LogEntry(DateTime.now(), kAdminUser,
         'Загружен файл $name: заезд ${imported!.arrivals.length}, выезд ${imported!.departures.length}, '
         'ошибок ${imported!.issues.where((i) => i.level == IssueLevel.block).length}, '
@@ -247,9 +257,9 @@ class AdminStore extends ChangeNotifier {
   List<String> missingFields(RotationRow r) {
     final known = people[r.tab];
     return [
-      if (!(r.sex == 'М' || r.sex == 'Ж') && (known?.sex.isEmpty ?? true)) 'sex',
-      if (!(r.shift == 'Дневная' || r.shift == 'Ночная') && (known?.shift.isEmpty ?? true)) 'shift',
-      if (!(r.camp == kPioneer || r.camp == kCamp2700) && (known?.camp.isEmpty ?? true)) 'camp',
+      if (!const ['М','Ж'].contains(r.sex) && (r.sex.isNotEmpty || !const ['М','Ж'].contains(known?.sex))) 'sex',
+      if (!const ['Дневная','Ночная'].contains(r.shift) && (r.shift.isNotEmpty || !const ['Дневная','Ночная'].contains(known?.shift))) 'shift',
+      if (!const [kPioneer,kCamp2700].contains(r.camp) && (r.camp.isNotEmpty || !const [kPioneer,kCamp2700].contains(known?.camp))) 'camp',
     ];
   }
 
@@ -270,7 +280,7 @@ class AdminStore extends ChangeNotifier {
   List<ImportIssue> issuesOf(RotationRow r) => [
         for (final i in imported?.issues ?? const <ImportIssue>[])
           if (i.line == r.line &&
-              (i.sheet == r.sheet || (r.tab.isNotEmpty && (i.text.startsWith('${r.tab} ') || i.text.startsWith('${r.tab}:')))))
+              (r.sheet.isNotEmpty ? i.sheet == r.sheet : (r.tab.isNotEmpty && (i.text.startsWith('${r.tab} ') || i.text.startsWith('${r.tab}:')))))
             i,
       ];
 
@@ -308,6 +318,9 @@ class AdminStore extends ChangeNotifier {
       add(IssueLevel.block, '$who: дата выезда ${_d(r.to!)} не позже даты заезда ${_d(r.from!)}', IssueCode.interval);
     }
     final main = list.date.year > 2000 ? list.date : null;
+    if (!isOut && main != null && r.to != null && !main.isBefore(r.to!)) {
+      add(IssueLevel.block,'$who: дата выезда не позже даты пересменки',IssueCode.interval);
+    }
     final day = isOut ? r.to : r.from;
     if (main != null && day != null && day != main) {
       add(IssueLevel.block,
@@ -315,6 +328,15 @@ class AdminStore extends ChangeNotifier {
           IssueCode.date);
     }
     if (!isOut) {
+      for(final (value,field,allowed) in [
+        (r.sex,'sex',const ['М','Ж']),
+        (r.shift,'shift',const ['Дневная','Ночная']),
+        (r.camp,'camp',const [kPioneer,kCamp2700]),
+      ]) {
+        if(value.isNotEmpty && !allowed.contains(value)) {
+          out.add(ImportIssue(IssueLevel.block,sheet,r.line,'$who: неверное значение ${fieldTitles[field]}',code:IssueCode.fields,field:field));
+        }
+      }
       for (final f in missingFields(r)) {
         add(IssueLevel.warn, '$who: «${fieldTitles[f]}» — пусто. Человек попадёт в «Без места» до уточнения', IssueCode.fields);
       }
@@ -331,13 +353,26 @@ class AdminStore extends ChangeNotifier {
   /// room is visible at once. Returns the blocking problem, if one is left.
   String? editRow(RotationRow original, RotationRow updated, {required bool isOut}) {
     final list = imported;
-    if (list == null) return null;
+    if (list == null || !(isOut ? list.departures : list.arrivals).contains(original) &&
+        !list.held.any((h) => identical(h.row,original) && h.isOut == isOut)) {
+      return 'Строка больше не относится к текущему файлу';
+    }
+    if (original.sheet != updated.sheet || original.line != updated.line) return 'Нельзя менять источник строки';
     final old = issuesOf(original);
+    bool fixed(ImportIssue i) => switch(i.field) {
+      'sex' => const ['М','Ж'].contains(updated.sex),
+      'shift' => const ['Дневная','Ночная'].contains(updated.shift),
+      'camp' => const [kPioneer,kCamp2700].contains(updated.camp),
+      'from' => updated.from != null,
+      'to' => updated.to != null,
+      _ => true,
+    };
+    final unresolved = old.where((i) => i.level == IssueLevel.block && !fixed(i)).toList();
     list.arrivals.remove(original);
     list.departures.remove(original);
     list.held = [for (final h in list.held) if (!identical(h.row, original)) h];
     list.issues = [for (final i in list.issues) if (!old.contains(i)) i];
-    final fresh = _checkRow(list, updated, isOut);
+    final fresh = [...unresolved, ..._checkRow(list, updated, isOut)];
     list.issues = [...list.issues, ...fresh];
     final block = fresh.where((i) => i.level == IssueLevel.block).firstOrNull;
     if (block != null) {
@@ -398,24 +433,14 @@ class AdminStore extends ChangeNotifier {
   /// no bed fixed for someone else. The corpus the rules suggest comes first.
   List<Bed> freeBedsFor(Person p) {
     final d = draft;
-    if (d == null) return const [];
-    final shiftsInRoom = <String, Set<String>>{};
-    for (final st in d.stays.values) {
-      final room = model.bedById[st.bedId]?.roomId;
-      final other = _anyPerson(st.personId);
-      if (room != null && other != null && other.id != p.id) shiftsInRoom.putIfAbsent(room, () => {}).add(other.shift);
-    }
-    final best = model.corpusFor(p);
-    final out = <Bed>[
-      for (final b in model.beds)
-        if (!d.stays.containsKey(b.id) || d.stays[b.id]!.personId == p.id)
-          if (model.roomById[b.roomId] case final room?)
-            if (!room.repair &&
-                room.camp == p.camp &&
-                room.female == p.female &&
-                (b.fixedTab == null || b.isFixedFor(p.id)) &&
-                (shiftsInRoom[room.id] ?? const {}).every((s) => s == p.shift))
-              b,
+    if (d == null || [...d.returned,...d.placed].any((x)=>x.person.id==p.id && x.requiresReview)) return const [];
+    final a=Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
+    if (!a.validPerson(p) || a.partnerPresent(p)) return const [];
+    final best=model.corpusFor(p);
+    final out=<Bed>[
+      for(final b in model.beds)
+        if (!d.stays.containsKey(b.id) || d.stays[b.id]!.personId==p.id)
+          if (a.bedAllowed(b,p) && a.whyNot(model.roomById[b.roomId]!,p)==null) b,
     ];
     out.sort((a, b) {
       final ca = model.roomById[a.roomId]!.corpus == best ? 0 : 1;
@@ -427,9 +452,10 @@ class AdminStore extends ChangeNotifier {
 
   /// Puts a problem row's person on a bed by hand (only in the draft until confirmed).
   void chooseBed(String tab, String bedId) {
+    final p = draftPerson(tab);
+    if (p == null || !freeBedsFor(p).any((b)=>b.id==bedId)) return;
     manualBeds[tab] = bedId;
     if (draftBedOf(tab) == bedId) return;
-    final p = draftPerson(tab);
     log.add(LogEntry(DateTime.now(), kAdminUser, 'Вручную выбрана кровать ${bedLabel(bedId)}: ${p?.name ?? tab} ($tab)'));
     _applyManual();
     _changed();
@@ -467,9 +493,13 @@ class AdminStore extends ChangeNotifier {
     }
   }
 
-  void importDemo(String name) => importBytes(_demoFiles[name]!, name);
+  void importDemo(String name) {
+    importBytes(_demoFiles[name]!,name);
+    _demoImport = true;
+  }
 
   void clearImport() {
+    _demoImport = false;
     imported = null;
     draft = null;
     manualBeds.clear();
@@ -478,6 +508,7 @@ class AdminStore extends ChangeNotifier {
 
   /// Lists between the last applied rotation and [until] (exclusive) that were not applied.
   List<String> skippedBefore(DateTime until) => [
+        if (_demoImport)
         for (final f in kRotationFiles)
           if (parseDate(f)!.isAfter(appliedUntil) && parseDate(f)!.isBefore(until)) f,
       ];
@@ -486,7 +517,7 @@ class AdminStore extends ChangeNotifier {
   /// first, so the draft is computed on the real state of that day.
   void runAllocation() {
     final list = imported;
-    if (list == null || list.blocked) return;
+    if (list == null || list.blocked || !list.date.isAfter(appliedUntil)) { _invalidateDraft(); _changed(); return; }
     var state = stays;
     final ex = Map.of(extra);
     for (final f in skippedBefore(list.date)) {
@@ -494,7 +525,12 @@ class AdminStore extends ChangeNotifier {
       state = r.stays;
       ex.addAll(r.newPeople);
     }
-    draft = Allocator(model, state, extra: ex).run(list);
+    final result = Allocator(model, state, extra: ex).run(list);
+    // A demo draft can incorporate earlier simulated rotations. Make its
+    // directory delta self-contained for independent consumers/audits,
+    // preserving the latest attributes when an ID occurs in both maps.
+    result.newPeople.addAll({...ex, ...result.newPeople});
+    draft = result;
     _draftExtra = ex;
     _applyManual();
     _changed();
@@ -502,11 +538,22 @@ class AdminStore extends ChangeNotifier {
 
   Map<String, Person> _draftExtra = {};
 
+  bool get canConfirmDraft {
+    final d=draft;
+    if(d==null || !d.date.isAfter(appliedUntil) || imported?.blocked!=false) return false;
+    if([...d.returned,...d.placed].any((p)=>p.requiresReview)) return false;
+    if(d.returned.isNotEmpty || d.placed.isNotEmpty || d.departed.any((x)=>x.bedId!=null)) return true;
+    final a=Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
+    return d.noPlace.any((n)=>a.validPerson(n.person));
+  }
+
   /// Returns how many access codes were prepared for the people settled.
   int confirmDraft() {
     final d = draft;
-    if (d == null) return 0;
-    stays = d.stays;
+    if (d == null || !canConfirmDraft) return 0;
+    final check = Allocator(model,d.stays,extra:{..._draftExtra,...d.newPeople});
+    if (check.audit().isNotEmpty) { _invalidateDraft(); _changed(); return 0; }
+    stays = Map.of(d.stays);
     extra
       ..addAll(_draftExtra)
       ..addAll(d.newPeople);
@@ -537,7 +584,7 @@ class AdminStore extends ChangeNotifier {
 
   String? placeByException(NoPlace n, String corpus, String reason) {
     final d = draft;
-    if (d == null) return null;
+    if (d == null || !d.noPlace.contains(n)) return 'Нет актуальной записи для назначения';
     final a = Allocator(model, d.stays, extra: {..._draftExtra, ...d.newPeople});
     final cands = a.candidates(n.person, corpus);
     if (cands.isEmpty) return 'В $corpus нет подходящей кровати';
@@ -559,7 +606,7 @@ class AdminStore extends ChangeNotifier {
       bedId: bed.id,
       personId: n.person.id,
       from: d.date,
-      to: d.date.add(const Duration(days: 15)),
+      to: imported?.arrivals.where((r)=>r.tab==n.person.id).firstOrNull?.to ?? d.date.add(const Duration(days:15)),
       source: StaySource.manual,
       why: why,
     ));
@@ -585,18 +632,19 @@ class AdminStore extends ChangeNotifier {
     if (p == null || room == null) return 'Нет такого сотрудника или комнаты';
     final block = a.moveBlock(p, room);
     if (block != null) return block;
-    final bed = a.freeBeds(room).first;
+    final bed = a.eligibleBeds(room,p).first;
     final old = a.bedOf[personId];
     final prev = old == null ? null : a.stays[old];
     a.put(Stay(
       bedId: bed.id,
       personId: personId,
-      from: kAdminNow,
-      to: prev?.to ?? kAdminNow.add(const Duration(days: 15)),
+      from: prev?.from ?? appliedUntil,
+      to: prev?.to ?? appliedUntil.add(const Duration(days: 15)),
       source: StaySource.manual,
       why: ['Переселён комендантом${old == null ? '' : ' из $old'}', if (reason.isNotEmpty) 'Причина: $reason'],
     ));
     stays = a.stays;
+    _invalidateDraft();
     log.add(LogEntry(DateTime.now(), kAdminUser, '${p.name} (${p.id}) переселён ${old ?? 'без места'} → ${bed.id}',
         reason: reason.isEmpty ? null : reason));
     _changed();
@@ -794,6 +842,7 @@ class AdminStore extends ChangeNotifier {
     final busy = (model.bedsByRoom[room.id] ?? const <Bed>[]).where((b) => stays.containsKey(b.id)).length;
     if (!room.repair && busy > 0) return 'В комнате живут $busy чел. Сначала переселите их.';
     room.repair = !room.repair;
+    _invalidateDraft();
     log.add(LogEntry(DateTime.now(), kAdminUser,
         room.repair ? 'Комната ${room.id} закрыта на ремонт' : 'Комната ${room.id} снята с ремонта',
         reason: reason.isEmpty ? null : reason));
@@ -805,6 +854,7 @@ class AdminStore extends ChangeNotifier {
   void evict(String bedId, {required String reason}) {
     final s = stays.remove(bedId);
     if (s == null) return;
+    _invalidateDraft();
     log.add(LogEntry(DateTime.now(), kAdminUser, 'Выселен ${people[s.personId]?.name ?? s.personId} из $bedId',
         reason: reason.isEmpty ? null : reason));
     _changed();
