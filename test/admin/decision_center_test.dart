@@ -90,6 +90,23 @@ void main(){
       expect(snapshot(state),before);expect(m.rooms.last.repair,isTrue);
     });
   });
+  test('only fresh verified option changes draft; confirmed occupancy unchanged',(){
+    final store=AdminStore();
+    addTearDown(store.dispose);
+    store.model=fixture([room('П1-a',1,corpus:'П1')]);
+    final l=listOf([row('a')]);
+    store.imported=l;store.draft=Allocator(store.model,{}).run(l);
+    final f=engine.frame(store.model,l,store.draft!,store.people);
+    final option=engine.alternatives(store.model,f).single;
+    expect(store.applyDecisionOption(option,expectedVersion:store.version+1,reason:'QA'),isNotNull);
+    expect(store.applyDecisionOption(option,expectedVersion:store.version,reason:''),isNotNull);
+    expect(store.draft!.noPlace.length,1);
+    final v=store.version;
+    expect(store.applyDecisionOption(option,expectedVersion:v,reason:'Согласован профиль корпуса'),isNull);
+    expect(store.draft!.noPlace,isEmpty);expect(store.draft!.stays.length,1);
+    expect(store.stays,isEmpty);expect(store.activationCodes,isEmpty);
+    expect(store.applyDecisionOption(option,expectedVersion:v,reason:'QA'),isNotNull);
+  });
   group('Customer demo and external planning',(){
     late AdminStore store;
     setUp(()async{store=AdminStore();await store.load();expect(store.loadError,isNull);});
@@ -124,7 +141,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:DecisionCenter(store:store))));
     await tester.pumpAndSettle();
     expect(find.text('Центр решений'),findsOneWidget);
-    expect(find.text('Первый риск'),findsOneWidget);
+    expect(find.text('ПЕРВЫЙ РИСК'),findsOneWidget);
     expect(find.textContaining('19.01.2027'),findsWidgets);
     expect(tester.takeException(),isNull);expect(snapshot(store.stays),before);
   });

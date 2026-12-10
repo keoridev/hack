@@ -48,6 +48,7 @@ class DecisionOption {
   final int remaining,resolved;
   final AllocationResult projected;
   int get moves => changes.where((c)=>c.fromBed!=null).length;
+  String get identity => '${kind.name}|${rooms.join(',')}|${changes.map((c)=>'${c.person.id}:${c.fromBed??''}>${c.toBed}').join(';')}';
 }
 
 class DecisionEngine {
@@ -162,7 +163,7 @@ class DecisionEngine {
             if(room.repair||room.female!=p.female||a.busyIn(room.id)==0)continue;
             final occupants=a.stays.values.where((st)=>m.bedById[st.bedId]?.roomId==room.id).toList();
             if(occupants.isEmpty||occupants.any((st)=>!arrivalIds.contains(st.personId)||
-              st.source!=StaySource.algorithm||m.pinnedBed.containsKey(st.personId)||
+              st.source!=StaySource.algorithm||st.from!=result.date||m.pinnedBed.containsKey(st.personId)||
               !(a.people[st.personId]?.isNew??false)))continue;
             final trial=Allocator(m,_copyStays(a.stays),extra:f.directory);
             final moves=<Stay>[];
@@ -197,6 +198,8 @@ class DecisionEngine {
         for(final st in a.stays.values) if(before[st.personId]!=st.bedId)
           DecisionChange(a.people[st.personId]!,before[st.personId],st.bedId)
       ]..sort((a,b)=>a.person.id.compareTo(b.person.id));
+      if(kind==DecisionKind.repair&&!changes.any((c)=>opened.contains(m.bedById[c.toBed]?.roomId)))return;
+      if(kind==DecisionKind.exception&&!changes.any((c)=>m.roomOf(c.toBed).corpus!=m.corpusFor(c.person)))return;
       final projection=AllocationResult(date:result.date,fileName:result.fileName,
         returned:List.of(result.returned),placed:placed,noPlace:left,departed:List.of(result.departed),
         stays:a.stays,newPeople:Map.of(result.newPeople));
@@ -213,7 +216,7 @@ class DecisionEngine {
       final n=b.resolved.compareTo(a.resolved);if(n!=0)return n;
       final moves=a.moves.compareTo(b.moves);if(moves!=0)return moves;
       final k=a.kind.index.compareTo(b.kind.index);if(k!=0)return k;
-      return a.rooms.length.compareTo(b.rooms.length);
+      final r=a.rooms.length.compareTo(b.rooms.length);return r!=0?r:a.title.compareTo(b.title);
     });
     return List.unmodifiable(options);
   }

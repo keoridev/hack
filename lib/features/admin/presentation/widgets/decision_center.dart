@@ -31,7 +31,9 @@ class _DecisionCenterState extends State<DecisionCenter>{
   int? sourceVersion;
   AdminStore get s=>widget.store;
 
-  @override void initState(){super.initState();_demo();}
+  @override void initState(){super.initState();_demo();s.addListener(_storeChanged);}
+  @override void dispose(){s.removeListener(_storeChanged);super.dispose();}
+  void _storeChanged(){if(mounted)setState((){});}
   void _setFrames(List<DecisionFrame> value){
     frames=value;
     selected=frames.indexWhere((f)=>f.shortage>0||f.clarification>0);
@@ -75,6 +77,15 @@ class _DecisionCenterState extends State<DecisionCenter>{
   }
 
   void _select(int n)=>setState((){selected=n;options=engine.alternatives(s.model,frames[n]);});
+  Future<void> _apply(DecisionOption option)async{
+    final version=sourceVersion;
+    if(version==null)return;
+    final reason=await askReason(context,title:'Внести решение в черновик',hint:'Основание и согласование',ok:'Внести в черновик');
+    if(!mounted||reason==null||reason.isEmpty)return;
+    final problem=s.applyDecisionOption(option,expectedVersion:version,reason:reason);
+    if(!mounted)return;
+    setState((){if(problem==null){_demo();}else{error=problem;}});
+  }
   String _label(DecisionFrame f)=>f.shortage>0?'Дефицит ${f.shortage}':f.clarification>0?'Уточнить ${f.clarification}':f.unmatchedDepartures>0?'Выезды: уточнить':'Без дефицита';
 
   @override Widget build(BuildContext context){
@@ -87,7 +98,7 @@ class _DecisionCenterState extends State<DecisionCenter>{
         IconButton(tooltip:'Закрыть',onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),
       ]),
       Text(widget.draftOnly?'Текущий черновик • расчёт альтернатив':
-        external?'Планирование по выбранным Excel • без встроенных списков':'Демонстрационный прогноз • 16 исходных списков ОК',
+        external?'Планирование по выбранным Excel • без встроенных списков':'Демонстрационный прогноз • оставшиеся исходные списки ОК',
         style:const TextStyle(fontSize:15,color:AA.gray)),
       const SizedBox(height:12),
       Wrap(spacing:12,runSpacing:8,children:[
@@ -158,10 +169,14 @@ class _DecisionCenterState extends State<DecisionCenter>{
               },style:const TextStyle(color:AA.gray)),
               for(final c in option.changes.take(20))Text('${c.person.id} · ${c.person.name}: ${c.fromBed??'без места'} → ${c.toBed}'),
               if(option.changes.length>20)Text('Ещё ${option.changes.length-20} назначений'),
+              if(widget.draftOnly&&option.kind!=DecisionKind.repair)...[
+                const SizedBox(height:10),
+                Btn('Внести в черновик',small:true,kind:BtnKind.dark,onPressed:stale?null:()=>_apply(option)),
+              ],
             ])),
           ],
           const SizedBox(height:12),
-          const Text('Результаты — расчётные сценарии, не распоряжение. Они не меняют заселение, ремонт, QR-коды или исходные Excel. Для выполнения используйте ручные операции в подтверждаемом черновике.',style:TextStyle(color:AA.gray)),
+          const Text('Результаты — расчётные сценарии, не распоряжение. Внесение варианта меняет только черновик после проверки и указания причины. Ремонт требует отдельного подтверждения готовности. Фактическое заселение, QR-коды и исходные Excel не меняются.',style:TextStyle(color:AA.gray)),
         ],
       ])),
     ]));

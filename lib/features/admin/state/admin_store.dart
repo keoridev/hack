@@ -6,6 +6,7 @@ import 'package:app_base/core/auth/activation_code.dart';
 import 'package:app_base/features/admin/data/parsers.dart';
 import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/domain/camp_models.dart';
+import 'package:app_base/features/admin/domain/decision_engine.dart';
 import 'package:app_base/features/worker/data/mock_data.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:flutter/services.dart';
@@ -539,6 +540,26 @@ class AdminStore extends ChangeNotifier {
   }
 
   Map<String, Person> _draftExtra = {};
+
+  /// Recalculate the selected scenario against the live draft; the supplied
+  /// projection itself is never trusted. Only draft state changes.
+  String? applyDecisionOption(DecisionOption option,{required int expectedVersion,required String reason}) {
+    final l=imported,d=draft;
+    if(expectedVersion!=version||l==null||d==null||l.blocked||!d.date.isAfter(appliedUntil))return 'Черновик изменился: пересчитайте варианты';
+    if(reason.trim().isEmpty)return 'Укажите основание решения';
+    if(option.kind==DecisionKind.repair)return 'Сначала ответственный должен подтвердить завершение ремонта';
+    const engine=DecisionEngine();
+    final f=engine.frame(model,l,d,{...people,..._draftExtra});
+    final fresh=engine.alternatives(model,f).where((x)=>x.identity==option.identity).firstOrNull;
+    if(fresh==null)return 'Этот вариант больше недоступен';
+    final next=fresh.projected;
+    if(Allocator(model,next.stays,extra:{..._draftExtra,...next.newPeople}).audit().isNotEmpty)return 'Решение не прошло проверку правил';
+    draft=next;
+    for(final change in fresh.changes){manualBeds[change.person.id]=change.toBed;}
+    log.add(LogEntry(DateTime.now(),kAdminUser,'В черновик внесено решение: ${fresh.title}. Дополнительно расселены: ${fresh.resolved}; переносы: ${fresh.moves}',reason:reason.trim()));
+    _changed();
+    return null;
+  }
 
   bool get canConfirmDraft {
     final d=draft;
