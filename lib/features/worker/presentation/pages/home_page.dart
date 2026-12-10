@@ -6,6 +6,7 @@ import 'package:app_base/features/reports/presentation/report_page.dart';
 import 'package:app_base/features/worker/domain/models.dart';
 import 'package:app_base/features/worker/l10n/strings.dart';
 import 'package:app_base/features/worker/presentation/pages/sport_page.dart';
+import 'package:app_base/features/worker/presentation/widgets/pay_card.dart';
 import 'package:app_base/features/worker/presentation/widgets/ui.dart';
 import 'package:app_base/features/worker/presentation/widgets/worker_widgets.dart';
 import 'package:app_base/features/worker/state/worker_store.dart';
@@ -129,6 +130,8 @@ class HomePage extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: kGap),
+            PayCard(worker: w),
             const SizedBox(height: kGap),
             Panel(
               padding:
