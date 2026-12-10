@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:app_base/features/admin/domain/camp_models.dart';
+import 'package:app_base/features/admin/domain/allocator.dart';
 import 'package:app_base/features/admin/state/admin_store.dart';
 import 'package:app_base/features/assistant/data/groq_client.dart';
 import 'package:app_base/features/assistant/domain/assistant_engine.dart';
 import 'package:app_base/features/assistant/domain/assistant_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http';
+import 'package:http/http.dart' as http;
 
 // Production client with bounded real requests; never log credentials or raw responses.
 class _Meter {
