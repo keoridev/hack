@@ -33,11 +33,11 @@ void main() {
     final c = GroqClient(clientFactory: () => MockClient((r) async {
       final data = jsonDecode(r.body) as Map;
       expect(data['model'], 'openai/gpt-oss-120b');
-      expect(data['reasoning_effort'], 'low');
+      expect(data['reasoning_effort'], 'medium');
       expect(data['response_format']['json_schema']['strict'], true);
       final props = data['response_format']['json_schema']['schema']['properties'] as Map;
-      expect(props['camp']['anyOf'][0]['enum'], [kPioneer,kCamp2700]);
-      expect(props['camp']['anyOf'][1]['type'], 'null');
+      expect(props['camp']['anyOf'][1]['enum'], [kPioneer,kCamp2700]);
+      expect(props['camp']['anyOf'][0]['type'], 'null');
       final input = jsonDecode(data['messages'][1]['content']) as Map;
       expect(input['question'], 'А если сорок?');
       expect(input['previous_plan']['count'], 25);

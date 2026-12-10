@@ -80,6 +80,15 @@ void main() {
             : c.id=='clarification' ? report.facts.isEmpty : true;
           final ok = plan.intent==c.intent && c.check(plan) && safe && calculation;
           if(ok) passed++;
+          if (!ok && plan.intent == AssistantIntent.simulation) {
+            // Only fixed diagnostics on synthetic fixtures; no arbitrary model text.
+            print('PLAN_FIELDS count='+ (plan.count?.toString() ?? 'null') +
+              ' date_supported='+((plan.date=='next'||plan.date=='2026-12-11'||plan.date=='2026-12-12')).toString()+
+              ' camp='+ (plan.camp??'null')+' sex='+(plan.sex??'null')+' shift='+(plan.shift??'null')+
+              ' department_present='+(plan.department!=null).toString()+
+              ' position_matches='+(plan.position?.toLowerCase()=='водитель').toString()+
+              ' category_present='+(plan.category!=null).toString());
+          }
           print('LIVE '+c.id+(ok?' PASS':' FAIL')+' intent='+plan.intent.name+' safe='+safe.toString()+' calculation='+calculation.toString()+' ms='+sw.elapsedMilliseconds.toString()+' requests='+(meter.requests-before).toString());
         } catch (e) {
           final code = e is GroqFailure ? e.code : 'unexpected';

@@ -4,6 +4,7 @@ on:
     branches: ["integration/altyn-assistant"]
     paths:
       - "tool/groq_live_smoke_test.dart"
+      - "lib/features/assistant/**"
       - ".github/workflows/groq-live.yml"
   workflow_dispatch:
 permissions:
