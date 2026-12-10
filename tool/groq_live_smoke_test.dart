@@ -23,7 +23,7 @@ class _MeasuredClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (m.requests >= 24) throw StateError('request budget exhausted');
     if (m.last != null) {
-      final wait = const Duration(seconds: 5) - DateTime.now().difference(m.last!);
+      final wait = const Duration(seconds: 15) - DateTime.now().difference(m.last!);
       if (wait > Duration.zero) await Future<void>.delayed(wait);
     }
     m.requests++;
@@ -41,7 +41,7 @@ void main() {
     final key = Platform.environment['GROQ_API_KEY']?.trim() ?? '';
     if (key.isEmpty) fail('GROQ_API_KEY missing: live verification not performed');
     final meter = _Meter();
-    final client = GroqClient(clientFactory: () => _MeasuredClient(meter));
+    final client = GroqClient(clientFactory: () => _MeasuredClient(meter),timeout:const Duration(seconds:25),totalTimeout:const Duration(seconds:60));
     final p = Person(id:'SYNTH-01',name:'Synthetic',sex:'М',dept:'Транспорт',
       position:'Водитель',category:'Рабочий',camp:kPioneer,shift:'Дневная');
     final store = AdminStore()..loading = false..model = CampModel(
