@@ -450,7 +450,7 @@ class AdminStore extends ChangeNotifier {
   Person? _anyPerson(String id) => people[id] ?? draft?.newPeople[id] ?? _draftExtra[id];
 
   /// Free beds of the draft that do not break the rules for [p]: same camp, a men's
-  /// or women's room to match, no repair, nobody of the other shift in the room,
+  /// or women's room to match, no repair, no mixed guest/worker room or other shift,
   /// no bed fixed for someone else. The corpus the rules suggest comes first.
   List<Bed> freeBedsFor(Person p) {
     final d = draft;
@@ -658,7 +658,7 @@ class AdminStore extends ChangeNotifier {
     final why = [
       'Исключение коменданта: $corpus вместо ${n.corpus}',
       'Причина: $reason',
-      'Правила 1, 2, 4, 5 соблюдены, нарушен только профиль корпуса',
+      'Жёсткие правила 1–7 соблюдены, изменён только профиль корпуса',
     ];
     a.put(Stay(
       bedId: bed.id,
