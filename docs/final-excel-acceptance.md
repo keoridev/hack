@@ -8,3 +8,6 @@ Baseline: cedd94d5047ecbf6a74d03a8eed1cd8e7ce1a578, already green at 97 passing 
 - External file never reuses demo forecast by matching date. Demo mode retains explicit simulation behavior.
 - Tests include independently constructed OOXML and real store/widget regressions. Original 17-file archive is optional local input, not embedded in repository. Run flutter test test/admin/jury_excel_acceptance_test.dart --dart-define="QA_XLSX_DIR=W:\\excel-tests" --reporter expanded to verify exact pack locally.
 - No claim of support for arbitrary formulas or arbitrary infrastructure data. Policies about HR conflict confirmation and formulas are conservative engineering choices, not verbatim case requirements.
+
+## Original external pack
+The checked-in compact recipe is derived from the 17 original synthetic attachments. CI rebuilds ZIP containers, verifies all uncompressed OOXML entries (plus exact corrupt bytes) against independently derived aggregate SHA-256 `a0aa777b6decada9d7f335aba03afd74b269ef67ff6ae3b9b0e2f2f090aea644`, then runs the previously optional acceptance test. ZIP compression/header bytes are not identical to the original archives; use the raw attachment locally for byte-exact testing. No Python runtime dependency is added to the application.

@@ -359,7 +359,8 @@ RotationList parseRotationXlsx(
   }
   date ??= parseDate(fileName) ??
       arrivals.map((a) => a.from).whereType<DateTime>().firstOrNull ??
-      departures.map((d) => d.to ?? d.from).whereType<DateTime>().firstOrNull;
+      departures.map((d) => d.to ?? d.from).whereType<DateTime>().firstOrNull ??
+      held.map((h) => h.isOut ? h.row.to : h.row.from).whereType<DateTime>().firstOrNull;
   if (date == null) {
     issues.add(
       const ImportIssue(
