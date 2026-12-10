@@ -840,7 +840,7 @@ class _Quality extends StatelessWidget {
                 ok
                     ? (draft == null
                         ? 'Нажмите «Запустить расселение» справа вверху. Это только черновик, ничего не сохранится, пока вы не подтвердите.'
-                        : 'Расселение посчитано выше. Проверьте его и подтвердите справа вверху.')
+                        : (s.canConfirmDraft ? 'Расселение посчитано выше. Проверьте его и подтвердите справа вверху.' : 'Расселение посчитано. Уточните проблемные данные перед подтверждением.'))
                     : 'Исправьте строки из списка ниже в Excel и загрузите файл заново.',
                 style: const TextStyle(fontSize: 16, height: 1.45, color: AA.darkGray),
               ),
@@ -1459,6 +1459,7 @@ class _DraftSummary extends StatelessWidget {
     final clarify = draft.noPlace.where((n)=>n.requiresClarification).length;
     final conflicts = [...draft.returned,...draft.placed].where((p)=>p.requiresReview).length;
     final actualDepartures = draft.departed.where((d)=>d.bedId!=null).length;
+    final canConfirm = context.admin.canConfirmDraft;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       KpiRow(children: [
         Kpi(label: 'На свою кровать', value: '${draft.returned.length}', note: 'вернулись на прежнее место'),
@@ -1472,13 +1473,14 @@ class _DraftSummary extends StatelessWidget {
         Kpi(label: 'Освобождают', value: '$actualDepartures', note: '${draft.departed.length-actualDepartures} не числились в лагере'),
       ]),
       const SizedBox(height: 16),
-      if (conflicts > 0) Callout(color: AA.avariya,
-        title: 'Требуется уточнение: $conflicts уже проживающих',
-        text: 'Данные ОК отличаются от текущего проживания. Подтверждение недоступно до исправления строки или согласования с ОК.'),
-      Callout(
-        color: none > 0 ? AA.orange : AA.norma,
-        icon: none > 0 ? Icons.report_problem_outlined : Icons.check_circle_outline,
-        title: none > 0 ? 'Это черновик. Сначала решите вопрос с $none без места' : 'Это черновик, всё готово к подтверждению',
+      if (conflicts > 0)
+        Callout(color: AA.avariya,
+          title: 'Требуется уточнение: $conflicts уже проживающих',
+          text: 'Данные ОК отличаются от текущего проживания. Подтверждение недоступно до исправления строки или согласования с ОК.')
+      else Callout(
+        color: none > 0 || !canConfirm ? AA.orange : AA.norma,
+        icon: none > 0 || !canConfirm ? Icons.report_problem_outlined : Icons.check_circle_outline,
+        title: !canConfirm ? 'Нет операций, которые можно подтвердить' : none > 0 ? 'Это черновик. Сначала решите вопрос с $none без места' : 'Это черновик, всё готово к подтверждению',
         text: 'Нажмите на любого человека в списке ниже: увидите, почему ему выбрана именно эта комната. '
             'Пока вы не нажали «Подтвердить расселение», вахтовики ничего не видят.',
       ),

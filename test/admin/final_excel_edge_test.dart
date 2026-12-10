@@ -61,6 +61,12 @@ void main(){
     test('sparse huge column rejected before allocating row',(){
       expect(()=>readXlsx(rawBook('<row r="1"><c r="XFD1"><v>1</v></c></row>')),throwsFormatException);
     });
+    test('explicit established camp aliases remain accepted',(){
+      for (final alias in ['Пионерский (1800)','Пионерский лагерь (1800)','Пионерский (1800 м)']) {
+        final input=parseRotationXlsx(xlsx([employee('900001',camp:alias)]),'external.xlsx',directory:{});
+        expect(input.arrivals.single.camp,kPioneer);
+      }
+    });
     test('ambiguous camp string never turns into 2700 by substring',(){
       final input=parseRotationXlsx(xlsx([employee('900001',camp:'не лагерь 2700')]),'external.xlsx',directory:{});
       expect(input.arrivals.single.camp,isEmpty);
@@ -169,6 +175,26 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:AdminScope(store:store,child:const Scaffold(body:ImportPage()))));
     await tester.pumpAndSettle();
     expect(find.textContaining('Файл без ошибок, но кроватей не хватит'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('conflict preview never promises readiness to confirm',(tester)async{
+    tester.view.physicalSize=const Size(1600,1000);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store=AdminStore();
+    addTearDown(store.dispose);
+    await tester.runAsync(store.load);
+    expect(store.loadError,isNull);
+    final stay=store.stays.values.firstWhere((s)=>store.people[s.personId]?.isGuest==false);
+    final p=store.people[stay.personId]!;
+    store.importBytes(xlsx([employee(p.id,sex:p.sex,shift:p.night?'Дневная':'Ночная',camp:p.camp)]),'conflict.xlsx');
+    store.runAllocation();
+    await tester.pumpWidget(MaterialApp(home:AdminScope(store:store,child:const Scaffold(body:ImportPage()))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Требуется уточнение: 1 уже проживающих'),findsOneWidget);
+    expect(find.text('Это черновик, всё готово к подтверждению'),findsNothing);
+    expect(store.canConfirmDraft,isFalse);
     expect(tester.takeException(),isNull);
   });
 }

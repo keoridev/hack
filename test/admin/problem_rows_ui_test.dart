@@ -47,6 +47,12 @@ void main() {
         p.row,
         p.row.copyWith(
           tab: p.held ? '${n++}' : null,
+          // The revised parser preserves invalid field errors until the
+          // actual field is corrected. This fixture is synthetic; select
+          // the canonical roster value explicitly for each bad field.
+          sex: p.issues.any((i)=>i.field=='sex') ? (store.people[p.row.tab]?.sex ?? 'М') : null,
+          shift: p.issues.any((i)=>i.field=='shift') ? (store.people[p.row.tab]?.shift ?? 'Дневная') : null,
+          camp: p.issues.any((i)=>i.field=='camp') ? (store.people[p.row.tab]?.camp ?? 'Пионерский лагерь') : null,
           from: p.isOut ? null : d,
           to: p.isOut ? d : d.add(const Duration(days: 15)),
         ),
