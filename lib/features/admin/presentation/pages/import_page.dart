@@ -636,7 +636,26 @@ class _UploadState extends State<_Upload> {
       ),
     ]);
 
+    final checks = [for (final c in AdminStore.checkFiles) if (s.hasCheckFile(c.$1)) c];
     final demoList = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (checks.isNotEmpty) ...[
+        const Rule('Проверка на битых файлах · клик'),
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: AA.gray200), borderRadius: BorderRadius.circular(AA.rCard)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            for (final c in checks)
+              _CheckRow(
+                fileName: c.$1,
+                title: c.$2,
+                expect: c.$3,
+                ok: c.$1.startsWith('01_'),
+                onTap: widget.busy ? () {} : () => widget.onDemoTap(c.$1),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 24),
+      ],
       const Rule('Списки кейса · клик или перетаскивание'),
       Container(
         constraints: const BoxConstraints(maxHeight: 460),
@@ -773,6 +792,53 @@ class _FileRow extends StatelessWidget {
       ),
       childWhenDragging: Opacity(opacity: 0.45, child: row),
       child: row,
+    );
+  }
+}
+
+class _CheckRow extends StatelessWidget {
+  const _CheckRow({
+    required this.fileName,
+    required this.title,
+    required this.expect,
+    required this.ok,
+    required this.onTap,
+  });
+
+  final String fileName;
+  final String title;
+  final String expect;
+  final bool ok;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ok ? AA.norma : AA.avariya;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AA.gray200))),
+        child: Row(children: [
+          Icon(ok ? Icons.check_circle_outline : Icons.report_problem_outlined, size: 20, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$title · $fileName', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 2),
+                Text(expect, style: const TextStyle(fontSize: 13, color: AA.gray)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Tag(ok ? 'без ошибок' : 'битый', color: color),
+          const SizedBox(width: 6),
+          const Icon(Icons.chevron_right, size: 20, color: AA.gray),
+        ]),
+      ),
     );
   }
 }

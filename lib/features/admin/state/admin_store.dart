@@ -71,6 +71,16 @@ class AdminStore extends ChangeNotifier {
   final List<GuestBooking> guests = [];
   final List<LogEntry> log = [];
   final Map<String, Uint8List> _demoFiles = {};
+
+  /// Broken Excel files for the jury: how the parser reacts to bad data.
+  static const checkFiles = <(String file, String title, String expect)>[
+    ('02_duplicate_id.xlsx', 'Повтор табельного номера', 'Файл блокируется, расселение не запускается'),
+    ('03_unknown_camp.xlsx', 'Непонятный лагерь', 'Человек не селится наугад, исправить можно в приложении'),
+    ('04_unknown_shift.xlsx', 'Непонятная смена', 'Человек не селится наугад, исправить можно в приложении'),
+    ('05_unknown_sex.xlsx', 'Непонятный пол', 'Человек не селится наугад, исправить можно в приложении'),
+    ('01_valid_new.xlsx', 'Правильный файл, новые сотрудники', 'Читается без ошибок, оба заселяются'),
+  ];
+  final Map<String, Uint8List> _checkFiles = {};
   DateTime appliedUntil = DateTime(2026, 12, 10);
 
   bool loading = true;
@@ -185,6 +195,12 @@ class AdminStore extends ChangeNotifier {
         _demoFiles[name] = b.buffer.asUint8List();
         _lists[f] = parseRotationXlsx(_demoFiles[name]!, name, directory: model.people);
       }
+      for (final c in checkFiles) {
+        try {
+          final b = await rootBundle.load('assets/excel/check_${c.$1}');
+          _checkFiles[c.$1] = b.buffer.asUint8List();
+        } catch (_) {} // optional demo files
+      }
       _loadPins();
       _buildAttendance();
       log.add(LogEntry(kAdminNow.subtract(const Duration(hours: 4)), 'Система',
@@ -230,6 +246,7 @@ class AdminStore extends ChangeNotifier {
   int get guestsToday => guests.where((g) => !g.from.isAfter(kAdminNow) && g.to.isAfter(kAdminNow)).length;
 
   List<String> get demoFileNames => _demoFiles.keys.toList();
+  bool hasCheckFile(String name) => _checkFiles.containsKey(name);
 
   List<RotationList> get demoPlanningLists => List.unmodifiable(_lists.values.where((l)=>l.date.isAfter(appliedUntil)));
 
@@ -498,8 +515,8 @@ class AdminStore extends ChangeNotifier {
   }
 
   void importDemo(String name) {
-    importBytes(_demoFiles[name]!,name);
-    _demoImport = true;
+    importBytes((_demoFiles[name] ?? _checkFiles[name])!, name);
+    _demoImport = _demoFiles.containsKey(name);
   }
 
   void clearImport() {
