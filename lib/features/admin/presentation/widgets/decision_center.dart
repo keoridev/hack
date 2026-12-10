@@ -164,9 +164,9 @@ class _DecisionCenterState extends State<DecisionCenter>{
     Text('Без места: ${f.shortage} → ${o.remaining}',style:const TextStyle(fontSize:25,fontWeight:FontWeight.w600,color:_good,fontFeatures:AA.tnum)),
     Text('Дополнительно: ${o.resolved} · переносы новых назначений: ${o.moves}'),
     const SizedBox(height:8),Text(_condition(o),style:const TextStyle(color:AA.darkGray)),
-    ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('Назначения (${o.changes.length})'),children:[
+    Material(color:Colors.transparent,child:ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('Назначения (${o.changes.length})'),children:[
       for(final c in o.changes)ListTile(contentPadding:EdgeInsets.zero,title:Text('${c.person.name} · ${c.person.id}'),subtitle:Text('${c.fromBed??'Без места'} → ${c.toBed}')),
-    ]),
+    ])),
     if(widget.draftOnly&&o.kind!=DecisionKind.repair)
       _button('Внести в черновик',stale||loading?null:()=>_apply(o),primary:first,icon:Icons.check),
     if(widget.draftOnly&&o.kind==DecisionKind.repair)

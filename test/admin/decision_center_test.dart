@@ -149,6 +149,10 @@ void main(){
     expect(find.text('Центр решений'),findsOneWidget);
     expect(find.text('ПЕРВЫЙ РИСК'),findsOneWidget);
     expect(find.textContaining('19.01.2027'),findsWidgets);
+    final assignments=find.textContaining('Назначения (').first;
+    await tester.ensureVisible(assignments);await tester.pumpAndSettle();
+    expect(assignments.hitTestable(),findsOneWidget);
+    await tester.tap(assignments.hitTestable());await tester.pumpAndSettle();
     expect(tester.takeException(),isNull);expect(snapshot(store.stays),before);
   });
 
@@ -176,12 +180,18 @@ void main(){
     ]);
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(routerConfig:router));await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Подготовить черновик'),400);
-    await tester.tap(find.text('Подготовить черновик'));await tester.pumpAndSettle();
+    final prepare=find.text('Подготовить черновик');
+    await tester.scrollUntilVisible(prepare,400);
+    await tester.ensureVisible(prepare);
+    await tester.pumpAndSettle();
+    expect(prepare.hitTestable(),findsOneWidget);
+    await tester.tap(prepare.hitTestable());await tester.pumpAndSettle();
     expect(find.text('Подготовить черновик?'),findsOneWidget);expect(store.draft,isNull);
     await tester.tap(find.text('Отмена'));await tester.pumpAndSettle();
     expect(store.draft,isNull);
-    await tester.tap(find.text('Подготовить черновик'));await tester.pumpAndSettle();
+    await tester.ensureVisible(prepare);await tester.pumpAndSettle();
+    expect(prepare.hitTestable(),findsOneWidget);
+    await tester.tap(prepare.hitTestable());await tester.pumpAndSettle();
     await tester.tap(find.text('Подготовить'));await tester.pumpAndSettle();
     expect(store.draft,isNotNull);expect(store.draft!.date,DateTime(2027,1,19));
     expect(snapshot(store.stays),before);
